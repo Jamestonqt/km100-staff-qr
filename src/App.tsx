@@ -274,7 +274,7 @@ export function App() {
           />
         )}
 
-        {activeTab === 'logs' && <LogsView logs={logs} />}
+        {activeTab === 'logs' && <LogsView logs={logs} employees={employees} />}
       </main>
 
       {/* Footer */}

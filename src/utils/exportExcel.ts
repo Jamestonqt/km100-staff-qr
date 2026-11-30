@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import type { Employee } from '../types/database';
+import type { EmployeeWorkHours } from './workHours';
 import { createQRPayload, generateQRToken } from './qr';
 import { getManilaDateString } from './presence';
 import { generateBrandedQrDataUrl } from './brandedQr';
@@ -163,6 +164,151 @@ export async function exportPersonnelToExcel(employees: Employee[]): Promise<voi
 
   const dateStr = getManilaDateString();
   const filename = `KM100-Personnel-QR-Directory-${dateStr}.xlsx`;
+
+  const downloadUrl = URL.createObjectURL(blob);
+  const downloadLink = document.createElement('a');
+  downloadLink.href = downloadUrl;
+  downloadLink.download = filename;
+  document.body.appendChild(downloadLink);
+  downloadLink.click();
+  document.body.removeChild(downloadLink);
+  URL.revokeObjectURL(downloadUrl);
+}
+
+/**
+ * Generates and downloads a styled Excel spreadsheet (.xlsx) summarizing employee
+ * work hours (Daily, Weekly, and Monthly totals formatted strictly as Xh Ym).
+ */
+export async function exportWorkHoursToExcel(
+  data: EmployeeWorkHours[],
+  monthLabel: string
+): Promise<void> {
+  if (data.length === 0) {
+    throw new Error('No employee work hours data available to export.');
+  }
+
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'KM100 Staff & Access Portal';
+  workbook.lastModifiedBy = 'KM100 Admin';
+  workbook.created = new Date();
+  workbook.modified = new Date();
+
+  const worksheet = workbook.addWorksheet('Work Hours Summary', {
+    views: [{ showGridLines: true }],
+  });
+
+  worksheet.columns = [
+    { header: 'Employee ID', key: 'employeeCode', width: 18 },
+    { header: 'Full Name', key: 'employeeName', width: 28 },
+    { header: 'Department', key: 'department', width: 32 },
+    { header: 'Status', key: 'status', width: 16 },
+    { header: "Today's Hours", key: 'today', width: 18 },
+    { header: "This Week's Hours", key: 'week', width: 20 },
+    { header: `${monthLabel} Total`, key: 'month', width: 24 },
+  ];
+
+  // Style Header Row
+  const headerRow = worksheet.getRow(1);
+  headerRow.height = 30;
+
+  headerRow.eachCell((cell) => {
+    cell.font = {
+      name: 'Segoe UI',
+      size: 11,
+      bold: true,
+      color: { argb: 'FFFFFFFF' },
+    };
+    cell.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FF0F172A' }, // Slate-900 / dark navy
+    };
+    cell.alignment = {
+      vertical: 'middle',
+      horizontal: 'center',
+      wrapText: true,
+    };
+    cell.border = {
+      top: { style: 'thin', color: { argb: 'FF334155' } },
+      left: { style: 'thin', color: { argb: 'FF334155' } },
+      bottom: { style: 'medium', color: { argb: 'FFEA580C' } }, // KM100 Orange accent
+      right: { style: 'thin', color: { argb: 'FF334155' } },
+    };
+  });
+
+  const thinBorder: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+    left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+    bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+    right: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+  };
+
+  for (let i = 0; i < data.length; i++) {
+    const item = data[i];
+    const statusText = item.isOnSite ? 'On-Site' : 'Off-Site';
+
+    const row = worksheet.addRow({
+      employeeCode: item.employeeCode,
+      employeeName: item.employeeName,
+      department: item.department,
+      status: statusText,
+      today: item.todayFormatted,
+      week: item.weekFormatted,
+      month: item.monthFormatted,
+    });
+
+    row.height = 24;
+
+    const isEven = i % 2 === 1;
+    const rowBg = isEven ? 'FFF8FAFC' : 'FFFFFFFF';
+
+    row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+      cell.border = thinBorder;
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: rowBg },
+      };
+      cell.font = {
+        name: 'Segoe UI',
+        size: 10,
+      };
+
+      if (colNumber === 1) {
+        // Employee ID
+        cell.alignment = { vertical: 'middle', horizontal: 'center' };
+        cell.font = { name: 'Segoe UI', size: 10, bold: true, color: { argb: 'FFEA580C' } };
+      } else if (colNumber === 4) {
+        // Status
+        cell.alignment = { vertical: 'middle', horizontal: 'center' };
+        cell.font = {
+          name: 'Segoe UI',
+          size: 10,
+          bold: true,
+          color: { argb: item.isOnSite ? 'FF059669' : 'FF64748B' },
+        };
+      } else if (colNumber >= 5) {
+        // Hours columns (Today, Week, Month)
+        cell.alignment = { vertical: 'middle', horizontal: 'center' };
+        cell.font = {
+          name: 'Consolas',
+          size: 10,
+          bold: true,
+          color: { argb: 'FF0F172A' },
+        };
+      } else {
+        cell.alignment = { vertical: 'middle', horizontal: 'left' };
+      }
+    });
+  }
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+
+  const dateStr = getManilaDateString();
+  const filename = `KM100-Work-Hours-Summary-${dateStr}.xlsx`;
 
   const downloadUrl = URL.createObjectURL(blob);
   const downloadLink = document.createElement('a');

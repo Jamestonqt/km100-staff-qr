@@ -306,9 +306,17 @@ class LocalDataStore {
     return list[idx];
   }
 
-  public async deleteEmployee(id: string): Promise<boolean> {
+  public async deleteEmployee(id: string, employeeCode?: string): Promise<boolean> {
     const list = this.getEmployeesRaw().filter((e) => e.id !== id);
     this.saveEmployees(list);
+
+    // Also remove scan logs for this employee so hours reset to 0
+    const code = employeeCode?.trim().toUpperCase();
+    const logs = this.getScanLogsRaw().filter(
+      (l) => l.employee_id !== id && (!code || l.employee_code.toUpperCase() !== code)
+    );
+    this.saveScanLogs(logs);
+
     return true;
   }
 
@@ -455,18 +463,29 @@ export const portalService = {
     }
   },
 
-  async deleteEmployee(id: string): Promise<boolean> {
+  async deleteEmployee(id: string, employeeCode?: string): Promise<boolean> {
     if (isSupabaseConfigured && supabase) {
       try {
+        // Also delete associated scan logs so work hours reset to 0
+        const code = employeeCode?.trim().toUpperCase();
+        if (code) {
+          await supabase
+            .from('scan_logs')
+            .delete()
+            .or(`employee_id.eq.${id},employee_code.ilike.${code}`);
+        } else {
+          await supabase.from('scan_logs').delete().eq('employee_id', id);
+        }
+
         const { error } = await supabase.from('employees').delete().eq('id', id);
         if (error) throw error;
         return true;
       } catch (err) {
         console.warn('Supabase delete failed, deleting locally:', err);
-        return localStore.deleteEmployee(id);
+        return localStore.deleteEmployee(id, employeeCode);
       }
     }
-    return localStore.deleteEmployee(id);
+    return localStore.deleteEmployee(id, employeeCode);
   },
 
   async getScanLogs(): Promise<ScanLog[]> {
