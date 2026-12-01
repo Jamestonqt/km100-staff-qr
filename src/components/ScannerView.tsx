@@ -686,6 +686,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recent
           videoEl.setAttribute('playsinline', 'true');
           videoEl.playsInline = true;
           videoEl.muted = true;
+          videoEl.style.transform = 'none';
 
           const stream = videoEl.srcObject as MediaStream | null;
           const videoTrack = stream?.getVideoTracks()?.[0];
@@ -1003,7 +1004,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recent
               {/* html5-qrcode target div - ALWAYS present and sized in DOM (un-cropped, un-mirrored) */}
               <div
                 id="qr-reader-container"
-                className="w-full h-full overflow-hidden flex items-center justify-center [&_video]:w-full [&_video]:h-full [&_video]:object-cover sm:[&_video]:object-contain [&_video]:scale-x-100"
+                className="w-full h-full overflow-hidden flex items-center justify-center [&_video]:w-full [&_video]:h-full [&_video]:object-cover sm:[&_video]:object-contain [&_video]:transform-none [&_video]:scale-x-100"
               />
 
               {/* Subtle Full-Frame Corner Guides */}

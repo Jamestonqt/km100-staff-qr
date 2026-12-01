@@ -22,6 +22,11 @@ html.dark body {
   color: #ffffff;
 }
 
+/* Ensure QR scanner video feed is never horizontally mirrored */
+#qr-reader-container video {
+  transform: none !important;
+}
+
 /* Intentional Reduced Motion Alternative */
 @media (prefers-reduced-motion: reduce) {
   *,
