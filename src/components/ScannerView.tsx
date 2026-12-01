@@ -97,6 +97,11 @@ function getBannerTone(status: ScanResultStatus, scanType: ScanType): BannerTone
 
 const SCAN_COOLDOWN_MS = 4000;
 
+function isMobileDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.innerWidth < 768;
+}
+
 export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recentLogs }) => {
   // Scanner Controls
   const [scanType, setScanType] = useState<ScanType>('CHECK_IN');
@@ -119,6 +124,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recent
   const cooldownRef = useRef<Map<string, number>>(new Map());
   const scannerInstanceRef = useRef<Html5QrcodeInstance | null>(null);
   const isProcessingScanRef = useRef<boolean>(false);
+  const userSelectedCameraRef = useRef<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Live ref to prevent stale closure when toggling TIME IN / TIME OUT while camera is running
@@ -148,9 +154,13 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recent
         if (devices && devices.length > 0) {
           const list = devices.map((d) => ({ id: d.id, label: d.label || `Camera ${d.id.substring(0, 5)}` }));
           setCameras(list);
-          const backCam = devices.find((d) => d.label.toLowerCase().includes('back') || d.label.toLowerCase().includes('rear') || d.label.toLowerCase().includes('environment'));
-          if (backCam) {
-            setSelectedCameraId(backCam.id);
+          // On desktop, pre-select a back/rear camera if labeled; on mobile, keep
+          // selectedCameraId unset so startScanner defaults to { facingMode: "environment" }
+          if (!isMobileDevice()) {
+            const backCam = devices.find((d) => d.label.toLowerCase().includes('back') || d.label.toLowerCase().includes('rear') || d.label.toLowerCase().includes('environment'));
+            if (backCam) {
+              setSelectedCameraId(backCam.id);
+            }
           }
         }
       })
@@ -588,6 +598,8 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recent
       });
       scannerInstanceRef.current = scanner;
 
+      const isMobile = isMobileDevice();
+
       // Full-frame scanning (omit qrbox) so badges anywhere in the camera
       // feed decode reliably on both desktop webcams and mobile cameras.
       const config: Html5QrcodeCameraScanConfig = {
@@ -596,33 +608,35 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recent
       };
 
       // Multi-tier camera initialization:
-      // 1. Chosen camera ID or rear camera (facingMode: environment) with HD ideal constraints
-      // 2. Front camera (facingMode: user)
-      // 3. Plain fallback without resolution constraints for older/USB cameras
+      // - Desktop (!isMobile): HD 1280x720 ideal constraints with selectedCameraId or rear/front fallback
+      // - Mobile (isMobile): { facingMode: "environment" } primary (unless user manually picked a lens)
+      //   with portrait-friendly aspectRatio: { ideal: 1.0 } (no forced landscape 1280x720)
       const tryStart = async (
         cameraConfig: string | MediaTrackConstraints,
-        withResolution: boolean = true
+        useConstrainedVideo: boolean = true
       ) => {
         const deviceConstraint: MediaTrackConstraints =
           typeof cameraConfig === 'string' ? { deviceId: cameraConfig } : cameraConfig;
 
-        const scanConfig: Html5QrcodeCameraScanConfig = withResolution
-          ? {
-              ...config,
-              videoConstraints: {
+        const videoConstraints: MediaTrackConstraints = useConstrainedVideo
+          ? isMobile
+            ? {
+                ...deviceConstraint,
+                aspectRatio: { ideal: 1.0 },
+              }
+            : {
                 ...deviceConstraint,
                 width: { ideal: 1280 },
                 height: { ideal: 720 },
-              },
-            }
-          : {
-              ...config,
-              videoConstraints: deviceConstraint,
-            };
+              }
+          : deviceConstraint;
 
         await scanner.start(
           cameraConfig,
-          scanConfig,
+          {
+            ...config,
+            videoConstraints,
+          },
           (decodedText) => {
             handleVerifyPayloadRef.current(decodedText);
           },
@@ -633,18 +647,28 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recent
       };
 
       try {
-        if (selectedCameraId) {
+        if (isMobile) {
+          if (userSelectedCameraRef.current && selectedCameraId) {
+            await tryStart(selectedCameraId, true);
+          } else {
+            await tryStart({ facingMode: 'environment' }, true);
+          }
+        } else if (selectedCameraId) {
           await tryStart(selectedCameraId, true);
         } else {
           await tryStart({ facingMode: 'environment' }, true);
         }
       } catch (primaryErr) {
-        console.warn('Primary camera start failed, attempting user-facing fallback...', primaryErr);
+        console.warn('Primary camera start failed, attempting fallback...', primaryErr);
         try {
-          await tryStart({ facingMode: 'user' }, true);
+          if (isMobile) {
+            await tryStart({ facingMode: 'environment' }, false);
+          } else {
+            await tryStart({ facingMode: 'user' }, true);
+          }
         } catch (secondaryErr) {
-          console.warn('User-facing HD fallback failed, attempting unconstrained fallback...', secondaryErr);
-          if (cameras.length > 0) {
+          console.warn('Secondary camera start failed, attempting unconstrained fallback...', secondaryErr);
+          if (!isMobile && cameras.length > 0) {
             await tryStart(cameras[0].id, false);
           } else {
             await tryStart({ facingMode: 'user' }, false);
@@ -654,26 +678,40 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recent
 
       setIsScanning(true);
 
-      // Check flashlight/torch & continuous autofocus capabilities (non-blocking)
+      // Ensure <video> has playsInline & muted (critical for iOS Safari / mobile Chrome)
+      // and apply continuous autofocus on the active MediaStreamTrack when supported.
       try {
-        const trackCapabilities = scanner.getRunningTrackCapabilities() as MediaTrackCapabilities & {
-          focusMode?: string[];
-        };
+        const videoEl = document.querySelector('#qr-reader-container video') as HTMLVideoElement | null;
+        if (videoEl) {
+          videoEl.setAttribute('playsinline', 'true');
+          videoEl.playsInline = true;
+          videoEl.muted = true;
+
+          const stream = videoEl.srcObject as MediaStream | null;
+          const videoTrack = stream?.getVideoTracks()?.[0];
+          if (videoTrack) {
+            try {
+              const focusConstraints = {
+                advanced: [{ focusMode: 'continuous' }],
+              } as unknown as MediaTrackConstraints;
+              await videoTrack.applyConstraints(focusConstraints);
+            } catch {
+              // Continuous autofocus not supported by this lens/browser
+            }
+          }
+        }
+      } catch {
+        // Video element inspection failed — ignore
+      }
+
+      // Check flashlight/torch capability
+      try {
+        const trackCapabilities = scanner.getRunningTrackCapabilities();
         if (trackCapabilities && 'torch' in trackCapabilities) {
           setHasTorch(true);
         }
-        if (
-          trackCapabilities &&
-          Array.isArray(trackCapabilities.focusMode) &&
-          trackCapabilities.focusMode.includes('continuous')
-        ) {
-          const focusConstraints = {
-            advanced: [{ focusMode: 'continuous' }],
-          } as unknown as MediaTrackConstraints;
-          void scanner.applyVideoConstraints(focusConstraints).catch(() => {});
-        }
       } catch {
-        // Torch / continuous autofocus capability not supported on this browser/camera
+        // Torch capability not supported on this browser/camera
       }
 
       // Re-query camera devices now that permissions have been granted
@@ -857,7 +895,10 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recent
           {cameras.length > 1 && (
             <select
               value={selectedCameraId}
-              onChange={(e) => setSelectedCameraId(e.target.value)}
+              onChange={(e) => {
+                userSelectedCameraRef.current = true;
+                setSelectedCameraId(e.target.value);
+              }}
               disabled={isScanning}
               aria-label="Select Video Camera"
               className="bg-slate-100 border border-slate-200 dark:bg-[#0d0f12] dark:border-[#222730] px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-300 focus:outline-none disabled:opacity-50"
@@ -962,7 +1003,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recent
               {/* html5-qrcode target div - ALWAYS present and sized in DOM (un-cropped, un-mirrored) */}
               <div
                 id="qr-reader-container"
-                className="w-full h-full overflow-hidden flex items-center justify-center [&_video]:w-full [&_video]:h-full [&_video]:object-contain [&_video]:scale-x-100"
+                className="w-full h-full overflow-hidden flex items-center justify-center [&_video]:w-full [&_video]:h-full [&_video]:object-cover sm:[&_video]:object-contain [&_video]:scale-x-100"
               />
 
               {/* Subtle Full-Frame Corner Guides */}
