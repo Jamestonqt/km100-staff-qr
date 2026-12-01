@@ -375,7 +375,13 @@ export const LogsView: React.FC<LogsViewProps> = ({ logs, employees = [], onLogR
 
     const rows = filteredLogs.map((l) => [
       `"${l.scanned_at}"`,
-      `"${new Date(l.scanned_at).toLocaleString()}"`,
+      `"${new Date(l.scanned_at).toLocaleString([], {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })}"`,
       `"${l.employee_code}"`,
       `"${l.employee_name.replace(/"/g, '""')}"`,
       `"${l.department || 'N/A'}"`,
@@ -656,7 +662,6 @@ export const LogsView: React.FC<LogsViewProps> = ({ logs, employees = [], onLogR
                             year: 'numeric',
                             hour: '2-digit',
                             minute: '2-digit',
-                            second: '2-digit',
                           })}
                         </td>
                         <td className="py-3.5 px-5">
@@ -785,7 +790,6 @@ export const LogsView: React.FC<LogsViewProps> = ({ logs, employees = [], onLogR
                       {new Date(log.scanned_at).toLocaleTimeString([], {
                         hour: '2-digit',
                         minute: '2-digit',
-                        second: '2-digit',
                       })}
                     </div>
                   </div>

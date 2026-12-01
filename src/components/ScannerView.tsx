@@ -195,7 +195,10 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recent
       const parsed = parseQRPayload(rawCodeOrJson);
       const codeToVerify = parsed.code || 'UNKNOWN';
       const now = Date.now();
-      const formattedTime = new Date().toLocaleTimeString();
+      const formattedTime = new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
 
       // Anti-Passback Cooldown Check per Badge Code (3-5s lock, 4000ms)
       const upperCode = codeToVerify.toUpperCase();
@@ -817,7 +820,10 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recent
         status: 'INVALID_QR',
         message: 'Invalid or inactive QR badge. Please verify with HR / Admin.',
         scanType: scanModeRef.current,
-        timestamp: new Date().toLocaleTimeString(),
+        timestamp: new Date().toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
         scannedCode: 'FILE_UPLOAD',
       });
     } finally {
