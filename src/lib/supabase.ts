@@ -106,9 +106,9 @@ export const authService = {
     return { data: { session: demoSession, user: demoSession.user }, error: null };
   },
 
-  async signOut(): Promise<{ error: Error | null }> {
+  async signOut(scope: 'global' | 'local' | 'others' = 'global'): Promise<{ error: Error | null }> {
     if (isSupabaseConfigured && supabase) {
-      const res = await supabase.auth.signOut();
+      const res = await supabase.auth.signOut({ scope });
       return { error: res.error };
     }
     localStorage.removeItem(DEMO_AUTH_KEY);

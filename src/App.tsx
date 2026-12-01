@@ -43,11 +43,30 @@ function computeAttendanceSummary(logs: ScanLog[]) {
   return { admissionsToday: checkIns, departuresToday: checkOuts };
 }
 
+const VALID_TABS: readonly ActiveTab[] = ['scanner', 'generator', 'directory', 'logs'];
+const ACTIVE_TAB_KEY = 'km100_active_tab';
+
+function isValidTab(value: string | null): value is ActiveTab {
+  return value !== null && (VALID_TABS as readonly string[]).includes(value);
+}
+
+function getInitialActiveTab(): ActiveTab {
+  try {
+    const hashTab = window.location.hash.replace('#', '');
+    if (isValidTab(hashTab)) return hashTab;
+    const saved = localStorage.getItem(ACTIVE_TAB_KEY);
+    if (isValidTab(saved)) return saved;
+  } catch {
+    // ignore storage/window access errors
+  }
+  return 'scanner';
+}
+
 export function App() {
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
   const [session, setSession] = useState<Session | null>(null);
   const [isAuthChecking, setIsAuthChecking] = useState<boolean>(true);
-  const [activeTab, setActiveTab] = useState<ActiveTab>('scanner');
+  const [activeTab, setActiveTab] = useState<ActiveTab>(getInitialActiveTab);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [logs, setLogs] = useState<ScanLog[]>([]);
   const [departments, setDepartments] = useState<string[]>([]);
@@ -69,49 +88,94 @@ export function App() {
     applyTheme(theme);
   }, [theme]);
 
+  // Persist active tab across page refreshes
+  useEffect(() => {
+    try {
+      localStorage.setItem(ACTIVE_TAB_KEY, activeTab);
+      if (window.location.hash !== `#${activeTab}`) {
+        window.history.replaceState(null, '', `#${activeTab}`);
+      }
+    } catch {
+      // ignore storage/history errors
+    }
+  }, [activeTab]);
+
   const handleToggleTheme = () => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
 
-  // Check initial authentication session & subscribe to auth state changes
+const TAB_SESSION_KEY = 'km100_tab_session_active';
+
+  // Require login on a fresh tab/app open, but keep the session when refreshing the same page
   useEffect(() => {
     let isMounted = true;
+    let unsubscribe = () => {};
 
-    const checkInitialSession = async () => {
+    const initAuth = async () => {
+      let hasTabSession = false;
       try {
-        if (isSupabaseConfigured && supabase) {
+        hasTabSession = sessionStorage.getItem(TAB_SESSION_KEY) === '1';
+      } catch {
+        hasTabSession = false;
+      }
+
+      try {
+        if (!hasTabSession) {
+          await authService.signOut('local');
+          if (isMounted) setSession(null);
+        } else if (isSupabaseConfigured && supabase) {
           const { data, error } = await supabase.auth.getSession();
           if (error) console.error('Error fetching Supabase auth session:', error);
           if (isMounted) setSession(data.session);
+          if (!data.session) sessionStorage.removeItem(TAB_SESSION_KEY);
         } else {
           const { data } = await authService.getSession();
           if (isMounted) setSession(data.session);
+          if (!data.session) sessionStorage.removeItem(TAB_SESSION_KEY);
         }
       } catch (err) {
-        console.error('Failed to get auth session:', err);
+        console.error('Failed to initialize auth session:', err);
       } finally {
         if (isMounted) setIsAuthChecking(false);
       }
+
+      if (!isMounted) return;
+
+      if (isSupabaseConfigured && supabase) {
+        const { data: { subscription } } = supabase.auth.onAuthStateChange(
+          (event, currentSession) => {
+            if (!isMounted) return;
+            if (event === 'INITIAL_SESSION' && !hasTabSession) return;
+            if (!currentSession) {
+              try {
+                sessionStorage.removeItem(TAB_SESSION_KEY);
+              } catch {
+                // ignore
+              }
+            }
+            setSession(currentSession);
+          }
+        );
+        unsubscribe = () => subscription.unsubscribe();
+      } else {
+        const { data: { subscription } } = authService.onAuthStateChange(
+          (_event, currentSession) => {
+            if (!isMounted) return;
+            if (!currentSession) {
+              try {
+                sessionStorage.removeItem(TAB_SESSION_KEY);
+              } catch {
+                // ignore
+              }
+            }
+            setSession(currentSession);
+          }
+        );
+        unsubscribe = () => subscription.unsubscribe();
+      }
     };
 
-    checkInitialSession();
-
-    let unsubscribe = () => {};
-    if (isSupabaseConfigured && supabase) {
-      const { data: { subscription } } = supabase.auth.onAuthStateChange(
-        (_event, currentSession) => {
-          if (isMounted) setSession(currentSession);
-        }
-      );
-      unsubscribe = () => subscription.unsubscribe();
-    } else {
-      const { data: { subscription } } = authService.onAuthStateChange(
-        (_event, currentSession) => {
-          if (isMounted) setSession(currentSession);
-        }
-      );
-      unsubscribe = () => subscription.unsubscribe();
-    }
+    initAuth();
 
     return () => {
       isMounted = false;
@@ -207,6 +271,11 @@ export function App() {
 
   const handleSignOut = async () => {
     try {
+      try {
+        sessionStorage.removeItem('km100_tab_session_active');
+      } catch {
+        // ignore
+      }
       await authService.signOut();
       setSession(null);
       setEmployees([]);
@@ -246,6 +315,11 @@ export function App() {
         theme={theme}
         onToggleTheme={handleToggleTheme}
         onLoginSuccess={(newSession) => {
+          try {
+            sessionStorage.setItem('km100_tab_session_active', '1');
+          } catch {
+            // ignore
+          }
           setSession(newSession);
         }}
       />
