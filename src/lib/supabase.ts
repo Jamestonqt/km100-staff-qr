@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient, type Session, type User, type AuthChangeEvent } from '@supabase/supabase-js';
-import type { Employee, KPISummary, ScanLog } from '../types/database';
+import { DEPARTMENTS, type Employee, type KPISummary, type ScanLog } from '../types/database';
 import { getManilaTodayBounds, getLatestTodayValidLog } from '../utils/presence';
 
 export type { Session, User };
@@ -236,6 +236,7 @@ const SEED_SCAN_LOGS: ScanLog[] = [
 // Local storage keys
 const LS_EMPLOYEES = 'km100_employees_v2';
 const LS_SCAN_LOGS = 'km100_scan_logs_v2';
+const LS_DEPARTMENTS = 'km100_departments_v1';
 
 class LocalDataStore {
   private getEmployeesRaw(): Employee[] {
@@ -326,17 +327,78 @@ class LocalDataStore {
     );
   }
 
-  public async recordScanLog(log: Omit<ScanLog, 'id' | 'scanned_at'>): Promise<ScanLog> {
+  public async recordScanLog(log: Omit<ScanLog, 'id' | 'scanned_at'> & { scanned_at?: string }): Promise<ScanLog> {
     const logs = this.getScanLogsRaw();
     const newLog: ScanLog = {
       gate_location: log.gate_location || 'Main Entrance',
       ...log,
       id: 'log-' + Date.now().toString(36) + '-' + Math.random().toString(36).substring(2, 6),
-      scanned_at: new Date().toISOString(),
+      scanned_at: log.scanned_at || new Date().toISOString(),
     };
     logs.unshift(newLog);
     this.saveScanLogs(logs.slice(0, 500));
     return newLog;
+  }
+
+  public getDepartments(employees?: Employee[]): string[] {
+    const raw = localStorage.getItem(LS_DEPARTMENTS);
+    if (raw !== null) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed.filter((d): d is string => typeof d === 'string' && d.trim().length > 0);
+        }
+      } catch {
+        // ignore invalid storage
+      }
+    }
+
+    // First-time initialization: seed from default DEPARTMENTS + distinct employee departments
+    const combined = new Map<string, string>();
+    for (const d of DEPARTMENTS) {
+      combined.set(d.toLowerCase(), d);
+    }
+    if (employees) {
+      for (const emp of employees) {
+        const trimmed = emp.department?.trim();
+        if (trimmed && !combined.has(trimmed.toLowerCase())) {
+          combined.set(trimmed.toLowerCase(), trimmed);
+        }
+      }
+    }
+    const seeded = Array.from(combined.values());
+    localStorage.setItem(LS_DEPARTMENTS, JSON.stringify(seeded));
+    return seeded;
+  }
+
+  public saveDepartments(list: string[]): string[] {
+    const deduped = new Map<string, string>();
+    for (const item of list) {
+      const trimmed = item.trim();
+      if (trimmed && !deduped.has(trimmed.toLowerCase())) {
+        deduped.set(trimmed.toLowerCase(), trimmed);
+      }
+    }
+    const clean = Array.from(deduped.values());
+    localStorage.setItem(LS_DEPARTMENTS, JSON.stringify(clean));
+    return clean;
+  }
+
+  public addDepartment(name: string, employees?: Employee[]): string[] {
+    const trimmed = name.trim();
+    const current = this.getDepartments(employees);
+    if (!trimmed) return current;
+    if (current.some((d) => d.toLowerCase() === trimmed.toLowerCase())) {
+      return current;
+    }
+    return this.saveDepartments([...current, trimmed]);
+  }
+
+  public deleteDepartment(name: string, employees?: Employee[]): string[] {
+    const target = name.trim().toLowerCase();
+    const current = this.getDepartments(employees);
+    const filtered = current.filter((d) => d.trim().toLowerCase() !== target);
+    return this.saveDepartments(filtered);
   }
 
   public resetToSeeds(): void {
@@ -506,7 +568,7 @@ export const portalService = {
     return localStore.getScanLogs();
   },
 
-  async recordScanLog(log: Omit<ScanLog, 'id' | 'scanned_at'>): Promise<ScanLog> {
+  async recordScanLog(log: Omit<ScanLog, 'id' | 'scanned_at'> & { scanned_at?: string }): Promise<ScanLog> {
     const payload = {
       gate_location: log.gate_location || 'Main Entrance',
       ...log,
@@ -662,6 +724,85 @@ export const portalService = {
     return () => {
       void supabase?.removeChannel(channel);
     };
+  },
+
+  subscribeToDepartments(onChange: () => void): () => void {
+    if (!isSupabaseConfigured || !supabase) return () => {};
+
+    const channel = supabase
+      .channel('departments-live')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'departments' },
+        () => onChange()
+      )
+      .subscribe();
+
+    return () => {
+      void supabase?.removeChannel(channel);
+    };
+  },
+
+  async getDepartments(employees?: Employee[]): Promise<string[]> {
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { data, error } = await supabase
+          .from('departments')
+          .select('name')
+          .order('name', { ascending: true });
+        if (error) throw error;
+        const rows = (data || [])
+          .map((row: { name: string }) => row.name?.trim())
+          .filter((n): n is string => Boolean(n));
+        if (rows.length > 0 || localStorage.getItem(LS_DEPARTMENTS) !== null) {
+          return localStore.saveDepartments(rows);
+        }
+      } catch (err) {
+        console.warn('Supabase departments fetch unavailable, using local fallback:', err);
+      }
+    }
+    return localStore.getDepartments(employees);
+  },
+
+  async addDepartment(name: string, employees?: Employee[]): Promise<string[]> {
+    const trimmed = name.trim();
+    if (!trimmed) return this.getDepartments(employees);
+
+    const updatedLocal = localStore.addDepartment(trimmed, employees);
+
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { error } = await supabase
+          .from('departments')
+          .insert([{ name: trimmed }]);
+        if (error && !/duplicate key/i.test(error.message)) {
+          throw error;
+        }
+      } catch (err) {
+        console.warn('Supabase addDepartment failed, saved locally:', err);
+      }
+    }
+
+    return updatedLocal;
+  },
+
+  async deleteDepartment(name: string, employees?: Employee[]): Promise<string[]> {
+    const trimmed = name.trim();
+    const updatedLocal = localStore.deleteDepartment(trimmed, employees);
+
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { error } = await supabase
+          .from('departments')
+          .delete()
+          .ilike('name', trimmed);
+        if (error) throw error;
+      } catch (err) {
+        console.warn('Supabase deleteDepartment failed, deleted locally:', err);
+      }
+    }
+
+    return updatedLocal;
   },
 
   resetDemoData(): void {

@@ -48,6 +48,8 @@ export const BadgeCard: React.FC<BadgeCardProps> = ({ employee, id = 'cr80-badge
             <img
               src="/km100-logo.png"
               alt="KM100 Logo"
+              width={36}
+              height={36}
               className="w-full h-full object-contain rounded-full"
             />
           </div>
@@ -64,6 +66,8 @@ export const BadgeCard: React.FC<BadgeCardProps> = ({ employee, id = 'cr80-badge
             <img
               src="/tesda-logo.png"
               alt="TESDA Logo"
+              width={36}
+              height={36}
               className="w-full h-full object-contain rounded-full"
             />
           </div>

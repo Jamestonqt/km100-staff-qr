@@ -14,7 +14,7 @@ export interface Employee {
   full_name: string;
   role: string;
   department: string;
-  shift_schedule: string;
+  shift_schedule?: string;
   status: EmployeeStatus;
   photo_url?: string | null;
   qr_token: string;
@@ -67,12 +67,4 @@ export const DEPARTMENTS = [
   'Administration & Finance',
   'IT & Engineering',
   'Student & Staff Affairs',
-] as const;
-
-export const SHIFT_SCHEDULES = [
-  'Day Shift (08:00 - 17:00)',
-  'Morning Workshop (06:00 - 15:00)',
-  'Evening Workshop (13:00 - 22:00)',
-  'Night Shift (20:00 - 05:00)',
-  'Flexible / Training Faculty',
 ] as const;

@@ -2,10 +2,10 @@ import QRCode from 'qrcode';
 
 /**
  * Generates a high-fidelity QR code PNG data URL with:
- * - High error correction (Level "H")
+ * - Medium error correction (Level "M") for larger, bolder modules without a center logo
  * - Dark modules in #0F172A on pure #FFFFFF background
- * - Quiet-zone margin of 3
- * - Clean, pure optical modules (no center logo overlay) for maximum scanning reliability
+ * - Generous quiet-zone margin of 4
+ * - Clean, pure optical modules for instant decoding on desktop webcams and mobile cameras
  */
 export async function generateBrandedQrDataUrl(
   payload: string,
@@ -15,8 +15,8 @@ export async function generateBrandedQrDataUrl(
 
   if (typeof document === 'undefined') {
     return QRCode.toDataURL(payload, {
-      errorCorrectionLevel: 'H',
-      margin: 3,
+      errorCorrectionLevel: 'M',
+      margin: 4,
       width: targetSize,
       color: {
         dark: '#0F172A',
@@ -30,8 +30,8 @@ export async function generateBrandedQrDataUrl(
   canvas.height = targetSize;
 
   await QRCode.toCanvas(canvas, payload, {
-    errorCorrectionLevel: 'H',
-    margin: 3,
+    errorCorrectionLevel: 'M',
+    margin: 4,
     width: targetSize,
     color: {
       dark: '#0F172A',

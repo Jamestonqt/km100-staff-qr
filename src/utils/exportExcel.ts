@@ -30,7 +30,6 @@ export async function exportPersonnelToExcel(employees: Employee[]): Promise<voi
     { header: 'Full Name', key: 'full_name', width: 26 },
     { header: 'Role', key: 'role', width: 24 },
     { header: 'Department', key: 'department', width: 32 },
-    { header: 'Shift Schedule', key: 'shift_schedule', width: 24 },
     { header: 'Account Status', key: 'status', width: 16 },
     { header: 'QR Code Image', key: 'qr_code', width: 22 },
   ];
@@ -81,7 +80,6 @@ export async function exportPersonnelToExcel(employees: Employee[]): Promise<voi
       full_name: emp.full_name,
       role: emp.role,
       department: emp.department,
-      shift_schedule: emp.shift_schedule || 'Standard (8:00 AM - 5:00 PM)',
       status: emp.status,
       qr_code: '', // The cell holds the embedded image
     });
@@ -108,7 +106,7 @@ export async function exportPersonnelToExcel(employees: Employee[]): Promise<voi
         // Employee ID
         cell.alignment = { vertical: 'middle', horizontal: 'center' };
         cell.font = { name: 'Segoe UI', size: 10, bold: true, color: { argb: 'FFEA580C' } };
-      } else if (colNumber === 6) {
+      } else if (colNumber === 5) {
         // Account Status
         cell.alignment = { vertical: 'middle', horizontal: 'center' };
         cell.font = {
@@ -124,7 +122,7 @@ export async function exportPersonnelToExcel(employees: Employee[]): Promise<voi
                 : 'FFE11D48', // Rose
           },
         };
-      } else if (colNumber === 7) {
+      } else if (colNumber === 6) {
         // QR Code column
         cell.alignment = { vertical: 'middle', horizontal: 'center' };
       } else {
@@ -147,10 +145,10 @@ export async function exportPersonnelToExcel(employees: Employee[]): Promise<voi
       extension: 'png',
     });
 
-    // Place image centered inside Column G (col index 6)
+    // Place image centered inside Column F (col index 5)
     // QR code is 100x100px inside a ~154px wide x 120px high cell, ensuring white padding
     worksheet.addImage(imageId, {
-      tl: { col: 6 + 0.18, row: rowNumber - 1 + 0.08 },
+      tl: { col: 5 + 0.18, row: rowNumber - 1 + 0.08 },
       ext: { width: 100, height: 100 },
       editAs: 'oneCell',
     });
@@ -181,7 +179,9 @@ export async function exportPersonnelToExcel(employees: Employee[]): Promise<voi
  */
 export async function exportWorkHoursToExcel(
   data: EmployeeWorkHours[],
-  monthLabel: string
+  monthLabel: string,
+  dayColumnLabel: string = "Today's Hours",
+  weekColumnLabel: string = "This Week's Hours"
 ): Promise<void> {
   if (data.length === 0) {
     throw new Error('No employee work hours data available to export.');
@@ -202,8 +202,8 @@ export async function exportWorkHoursToExcel(
     { header: 'Full Name', key: 'employeeName', width: 28 },
     { header: 'Department', key: 'department', width: 32 },
     { header: 'Status', key: 'status', width: 16 },
-    { header: "Today's Hours", key: 'today', width: 18 },
-    { header: "This Week's Hours", key: 'week', width: 20 },
+    { header: dayColumnLabel, key: 'today', width: 18 },
+    { header: weekColumnLabel, key: 'week', width: 20 },
     { header: `${monthLabel} Total`, key: 'month', width: 24 },
   ];
 

@@ -135,7 +135,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 KM100 Admin Access
               </h1>
               <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-xs">
-                Administrative security portal for staff verification, badge issuance, and gate attendance.
+                Administrative security portal for staff verification, badge issuance, and employee attendance.
               </p>
             </div>
 
@@ -275,7 +275,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
               KM100 Skills &amp; Training Center, Inc.
             </span>
           </div>
-          <div>CR80 Staff Access &amp; Gate Control Portal</div>
+          <div>CR80 Staff Access &amp; Attendance Portal</div>
         </div>
       </footer>
     </div>

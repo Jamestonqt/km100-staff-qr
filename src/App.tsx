@@ -1,12 +1,21 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, lazy, Suspense } from 'react';
 import { Navbar, type ActiveTab } from './components/Navbar';
 import { KPISummaryBar } from './components/KPISummaryBar';
 import { ScannerView } from './components/ScannerView';
-import { GeneratorView } from './components/GeneratorView';
-import { DirectoryView } from './components/DirectoryView';
-import { LogsView } from './components/LogsView';
-import { SetupModal } from './components/SetupModal';
 import { LoginView } from './components/LoginView';
+
+const GeneratorView = lazy(() =>
+  import('./components/GeneratorView').then((m) => ({ default: m.GeneratorView }))
+);
+const DirectoryView = lazy(() =>
+  import('./components/DirectoryView').then((m) => ({ default: m.DirectoryView }))
+);
+const LogsView = lazy(() =>
+  import('./components/LogsView').then((m) => ({ default: m.LogsView }))
+);
+const SetupModal = lazy(() =>
+  import('./components/SetupModal').then((m) => ({ default: m.SetupModal }))
+);
 import type { Employee, ScanLog } from './types/database';
 import {
   portalService,
@@ -17,21 +26,21 @@ import {
 } from './lib/supabase';
 import { soundManager } from './utils/audio';
 import { getInitialTheme, applyTheme, type Theme } from './utils/theme';
-import { getCurrentlyOnSiteCount } from './utils/presence';
+import { getCurrentlyOnSiteCount, getManilaDateString } from './utils/presence';
 import { Loader2 } from 'lucide-react';
 
-function computeAdmissionsSummary(logs: ScanLog[]) {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  const todayStart = d.getTime();
+function computeAttendanceSummary(logs: ScanLog[]) {
+  const todayStr = getManilaDateString();
   let checkIns = 0;
-  let denied = 0;
+  let checkOuts = 0;
   for (const log of logs) {
-    if (new Date(log.scanned_at).getTime() < todayStart) continue;
-    if (log.scan_type === 'CHECK_IN' && log.verification_status === 'VALID') checkIns++;
-    if (log.verification_status !== 'VALID' && log.verification_status !== 'DUPLICATE_SCAN') denied++;
+    if (log.verification_status !== 'VALID') continue;
+    const d = new Date(log.scanned_at);
+    if (isNaN(d.getTime()) || getManilaDateString(d) !== todayStr) continue;
+    if (log.scan_type === 'CHECK_IN') checkIns++;
+    if (log.scan_type === 'CHECK_OUT') checkOuts++;
   }
-  return { admissionsToday: checkIns, deniedToday: denied };
+  return { admissionsToday: checkIns, departuresToday: checkOuts };
 }
 
 export function App() {
@@ -41,6 +50,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('scanner');
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [logs, setLogs] = useState<ScanLog[]>([]);
+  const [departments, setDepartments] = useState<string[]>([]);
   const [isSetupModalOpen, setIsSetupModalOpen] = useState<boolean>(false);
   const [isMuted, setIsMuted] = useState<boolean>(soundManager.getMuted());
 
@@ -49,8 +59,8 @@ export function App() {
     [logs, employees]
   );
 
-  const { admissionsToday, deniedToday } = useMemo(
-    () => computeAdmissionsSummary(logs),
+  const { admissionsToday, departuresToday } = useMemo(
+    () => computeAttendanceSummary(logs),
     [logs]
   );
 
@@ -116,8 +126,10 @@ export function App() {
         portalService.getEmployees(),
         portalService.getScanLogs(),
       ]);
+      const deptList = await portalService.getDepartments(empList);
       setEmployees(empList);
       setLogs(logList);
+      setDepartments(deptList);
     } catch (err) {
       console.error('Failed to reload portal data:', err);
     }
@@ -134,9 +146,11 @@ export function App() {
           portalService.getEmployees(),
           portalService.getScanLogs(),
         ]);
+        const deptList = await portalService.getDepartments(empList);
         if (isMounted) {
           setEmployees(empList);
           setLogs(logList);
+          setDepartments(deptList);
         }
       } catch (err) {
         console.error('Failed to load portal data:', err);
@@ -153,11 +167,25 @@ export function App() {
     if (!session) return;
     const unsubscribeEmployees = portalService.subscribeToEmployees(reloadData);
     const unsubscribeLogs = portalService.subscribeToScanLogs(reloadData);
+    const unsubscribeDepartments = portalService.subscribeToDepartments(reloadData);
     return () => {
       unsubscribeEmployees();
       unsubscribeLogs();
+      unsubscribeDepartments();
     };
   }, [session, reloadData]);
+
+  const handleAddDepartment = useCallback(async (name: string): Promise<string[]> => {
+    const updated = await portalService.addDepartment(name, employees);
+    setDepartments(updated);
+    return updated;
+  }, [employees]);
+
+  const handleDeleteDepartment = useCallback(async (name: string): Promise<string[]> => {
+    const updated = await portalService.deleteDepartment(name, employees);
+    setDepartments(updated);
+    return updated;
+  }, [employees]);
 
   // Audio mute toggle
   const handleToggleMute = () => {
@@ -197,6 +225,8 @@ export function App() {
             <img
               src="/km100-logo.png"
               alt="KM100 Logo"
+              width={48}
+              height={48}
               className="w-full h-full object-contain"
             />
           </div>
@@ -241,14 +271,14 @@ export function App() {
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
-        <h1 className="sr-only">KM100 Skills &amp; Training Center — Staff Access &amp; Gate Verification Portal</h1>
+        <h1 className="sr-only">KM100 Skills &amp; Training Center — Staff Access &amp; Attendance Portal</h1>
 
         {/* Real-time KPI Metric Cards */}
         <KPISummaryBar
           activePersonnel={employees.filter((e) => e.status === 'Active').length}
           currentlyOnSite={currentlyOnSite}
           admissionsToday={admissionsToday}
-          deniedToday={deniedToday}
+          departuresToday={departuresToday}
         />
 
         {/* Tab Views */}
@@ -259,22 +289,37 @@ export function App() {
           />
         )}
 
-        {activeTab === 'generator' && (
-          <GeneratorView
-            onEmployeeCreated={handleEmployeeCreated}
-            existingEmployees={employees}
-          />
-        )}
+        <Suspense
+          fallback={
+            <div className="py-16 flex items-center justify-center text-xs font-semibold text-slate-500 dark:text-slate-400">
+              <Loader2 className="w-4 h-4 animate-spin text-orange-600 dark:text-orange-400 mr-2" />
+              <span>Loading view...</span>
+            </div>
+          }
+        >
+          {activeTab === 'generator' && (
+            <GeneratorView
+              onEmployeeCreated={handleEmployeeCreated}
+              existingEmployees={employees}
+              departments={departments}
+              onAddDepartment={handleAddDepartment}
+              onDeleteDepartment={handleDeleteDepartment}
+            />
+          )}
 
-        {activeTab === 'directory' && (
-          <DirectoryView
-            employees={employees}
-            logs={logs}
-            onEmployeeUpdated={reloadData}
-          />
-        )}
+          {activeTab === 'directory' && (
+            <DirectoryView
+              employees={employees}
+              logs={logs}
+              departments={departments}
+              onAddDepartment={handleAddDepartment}
+              onDeleteDepartment={handleDeleteDepartment}
+              onEmployeeUpdated={reloadData}
+            />
+          )}
 
-        {activeTab === 'logs' && <LogsView logs={logs} employees={employees} />}
+          {activeTab === 'logs' && <LogsView logs={logs} employees={employees} onLogRecorded={reloadData} />}
+        </Suspense>
       </main>
 
       {/* Footer */}
@@ -297,11 +342,15 @@ export function App() {
       </footer>
 
       {/* Setup / Database Configuration Modal */}
-      <SetupModal
-        isOpen={isSetupModalOpen}
-        onClose={() => setIsSetupModalOpen(false)}
-        onResetData={reloadData}
-      />
+      {isSetupModalOpen && (
+        <Suspense fallback={null}>
+          <SetupModal
+            isOpen={isSetupModalOpen}
+            onClose={() => setIsSetupModalOpen(false)}
+            onResetData={reloadData}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

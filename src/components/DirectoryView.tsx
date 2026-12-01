@@ -20,9 +20,9 @@ import type {
   EmployeeStatus,
   ScanLog,
 } from '../types/database';
-import { DEPARTMENTS, SHIFT_SCHEDULES } from '../types/database';
 import { portalService } from '../lib/supabase';
 import { BadgeCard } from './BadgeCard';
+import { DepartmentSelector } from './DepartmentSelector';
 import { getInitials } from '../utils/qr';
 import { getOnSiteEmployeeCodes, getManilaDateString } from '../utils/presence';
 import { calculateEmployeeWorkHours } from '../utils/workHours';
@@ -32,6 +32,9 @@ import { downloadPassPng } from '../utils/passCanvas';
 interface DirectoryViewProps {
   employees: Employee[];
   logs: ScanLog[];
+  departments: string[];
+  onAddDepartment: (name: string) => Promise<string[]>;
+  onDeleteDepartment: (name: string) => Promise<string[]>;
   onEmployeeUpdated: () => void;
 }
 
@@ -48,8 +51,26 @@ const getBadgeScale = (): number => {
 export const DirectoryView: React.FC<DirectoryViewProps> = ({
   employees,
   logs,
+  departments,
+  onAddDepartment,
+  onDeleteDepartment,
   onEmployeeUpdated,
 }) => {
+  // Combine managed departments with any legacy departments on existing employees for filtering
+  const filterDepartmentOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const d of departments) {
+      const t = d.trim();
+      if (t) map.set(t.toLowerCase(), t);
+    }
+    for (const emp of employees) {
+      const t = emp.department?.trim();
+      if (t && !map.has(t.toLowerCase())) {
+        map.set(t.toLowerCase(), t);
+      }
+    }
+    return Array.from(map.values());
+  }, [departments, employees]);
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [departmentFilter, setDepartmentFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
@@ -167,7 +188,6 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
         full_name: editingEmployee.full_name,
         role: editingEmployee.role,
         department: editingEmployee.department,
-        shift_schedule: editingEmployee.shift_schedule,
         status: editingEmployee.status,
         photo_url: editingEmployee.photo_url,
       });
@@ -259,7 +279,7 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
                 <option value="ALL" className="bg-white text-slate-900 dark:bg-[#16191e] dark:text-white">
                   All Departments
                 </option>
-                {DEPARTMENTS.map((dept) => (
+                {filterDepartmentOptions.map((dept) => (
                   <option key={dept} value={dept} className="bg-white text-slate-900 dark:bg-[#16191e] dark:text-white">
                     {dept}
                   </option>
@@ -323,7 +343,6 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
               <tr>
                 <th className="py-3.5 px-5">Faculty / Personnel</th>
                 <th className="py-3.5 px-5">Role &amp; Department</th>
-                <th className="py-3.5 px-5">Shift Schedule</th>
                 <th className="py-3.5 px-5 text-center">Site Status</th>
                 <th className="py-3.5 px-5 text-center">Account</th>
                 <th className="py-3.5 px-5 text-right">Actions</th>
@@ -374,11 +393,6 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
                     <td className="py-3 px-4">
                       <div className="text-slate-800 dark:text-slate-200 font-medium">{emp.role}</div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">{emp.department}</div>
-                    </td>
-
-                    {/* Shift */}
-                    <td className="py-3 px-4 text-slate-600 dark:text-slate-300 font-mono text-[11px]">
-                      {emp.shift_schedule}
                     </td>
 
                     {/* On-Site Status Badge */}
@@ -594,19 +608,63 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
         >
           <div
             ref={badgeModalRef}
-            className="bg-white border border-slate-200 dark:bg-[#16191e] dark:border-[#222730] rounded-3xl p-6 max-w-md w-full max-h-[92vh] overflow-y-auto shadow-2xl relative flex flex-col items-center transition-colors"
+            className="bg-white border border-slate-200 dark:bg-[#16191e] dark:border-[#222730] rounded-3xl p-5 sm:p-6 max-w-md w-[95vw] sm:w-full max-h-[92vh] overflow-y-auto shadow-2xl relative flex flex-col items-center transition-colors"
           >
             <button
               onClick={() => setSelectedBadgeEmployee(null)}
               aria-label="Close dialog"
-              className="absolute right-4 top-4 p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 dark:bg-[#222730] dark:hover:bg-[#2e3542] dark:text-slate-400 dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 cursor-pointer"
+              className="absolute right-4 top-4 min-h-[44px] min-w-[44px] p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 dark:bg-[#222730] dark:hover:bg-[#2e3542] dark:text-slate-400 dark:hover:text-white flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
 
-            <h3 id="badge-modal-title" className="text-sm font-black text-slate-900 dark:text-white mb-4 uppercase tracking-wider">
+            <h3 id="badge-modal-title" className="text-sm font-black text-slate-900 dark:text-white mb-3 uppercase tracking-wider">
               Official KM100 Personnel Badge
             </h3>
+
+            {/* Work Hours Summary Cards (Top of Modal) */}
+            {selectedBadgeEmployeeHours && (
+              <div className="mb-4 w-full bg-slate-50 border border-slate-200/80 dark:bg-[#12141a] dark:border-[#222730] rounded-2xl p-2.5">
+                <div className="flex items-center justify-between mb-2 px-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-orange-500" />
+                    Work Hours Summary
+                  </span>
+                  {selectedBadgeEmployeeHours.hasActiveSessionToday && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-600/40 px-2 py-0.5 rounded-full">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none" />
+                      Active On-Site
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <div className="bg-white border border-slate-200/80 dark:bg-[#181c24] dark:border-[#2a303c] rounded-xl p-2 text-center shadow-xs">
+                    <div className="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                      Today
+                    </div>
+                    <div className="text-xs font-mono font-bold tabular-nums text-slate-900 dark:text-white mt-0.5">
+                      {selectedBadgeEmployeeHours.todayFormatted}
+                    </div>
+                  </div>
+                  <div className="bg-white border border-slate-200/80 dark:bg-[#181c24] dark:border-[#2a303c] rounded-xl p-2 text-center shadow-xs">
+                    <div className="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                      This Week
+                    </div>
+                    <div className="text-xs font-mono font-bold tabular-nums text-slate-900 dark:text-white mt-0.5">
+                      {selectedBadgeEmployeeHours.weekFormatted}
+                    </div>
+                  </div>
+                  <div className="bg-white border border-slate-200/80 dark:bg-[#181c24] dark:border-[#2a303c] rounded-xl p-2 text-center shadow-xs">
+                    <div className="text-[9px] font-bold text-orange-600 dark:text-orange-400 uppercase tracking-wider">
+                      This Month
+                    </div>
+                    <div className="text-xs font-mono font-bold tabular-nums text-orange-600 dark:text-orange-400 mt-0.5">
+                      {selectedBadgeEmployeeHours.monthFormatted}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Badge Card — auto-scaled to fit fully inside the modal */}
             <div
@@ -624,50 +682,6 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
                 />
               </div>
             </div>
-
-            {/* Work Hours Summary Cards */}
-            {selectedBadgeEmployeeHours && (
-              <div className="mt-3 w-full bg-slate-50 border border-slate-200 dark:bg-[#12141a] dark:border-[#222730] rounded-2xl p-2.5">
-                <div className="flex items-center justify-between mb-2 px-1">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-orange-500" />
-                    Work Hours Summary
-                  </span>
-                  {selectedBadgeEmployeeHours.hasActiveSessionToday && (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-600/40 px-2 py-0.5 rounded-full">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                      Active On-Site
-                    </span>
-                  )}
-                </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  <div className="bg-white border border-slate-200 dark:bg-[#181c24] dark:border-[#2a303c] rounded-xl p-2 text-center shadow-xs">
-                    <div className="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                      Today
-                    </div>
-                    <div className="text-xs font-mono font-bold tabular-nums text-slate-900 dark:text-white mt-0.5">
-                      {selectedBadgeEmployeeHours.todayFormatted}
-                    </div>
-                  </div>
-                  <div className="bg-white border border-slate-200 dark:bg-[#181c24] dark:border-[#2a303c] rounded-xl p-2 text-center shadow-xs">
-                    <div className="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                      This Week
-                    </div>
-                    <div className="text-xs font-mono font-bold tabular-nums text-slate-900 dark:text-white mt-0.5">
-                      {selectedBadgeEmployeeHours.weekFormatted}
-                    </div>
-                  </div>
-                  <div className="bg-white border border-slate-200 dark:bg-[#181c24] dark:border-[#2a303c] rounded-xl p-2 text-center shadow-xs">
-                    <div className="text-[9px] font-bold text-orange-600 dark:text-orange-400 uppercase tracking-wider">
-                      This Month
-                    </div>
-                    <div className="text-xs font-mono font-bold tabular-nums text-orange-600 dark:text-orange-400 mt-0.5">
-                      {selectedBadgeEmployeeHours.monthFormatted}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
 
             {/* Modal Actions */}
             <div className="mt-4 flex items-center gap-3 w-full">
@@ -706,12 +720,12 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
         >
           <div
             ref={editModalRef}
-            className="bg-white border border-slate-200 dark:bg-[#16191e] dark:border-[#222730] rounded-3xl p-6 max-w-lg w-full max-h-[92vh] overflow-y-auto shadow-2xl relative transition-colors"
+            className="bg-white border border-slate-200 dark:bg-[#16191e] dark:border-[#222730] rounded-3xl p-5 sm:p-6 max-w-lg w-[95vw] sm:w-full max-h-[92vh] overflow-y-auto shadow-2xl relative transition-colors"
           >
             <button
               onClick={() => setEditingEmployee(null)}
               aria-label="Close edit staff dialog"
-              className="absolute right-4 top-4 p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 dark:bg-[#222730] dark:hover:bg-[#2e3542] dark:text-slate-400 dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 cursor-pointer"
+              className="absolute right-4 top-4 min-h-[44px] min-w-[44px] p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 dark:bg-[#222730] dark:hover:bg-[#2e3542] dark:text-slate-400 dark:hover:text-white flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -758,64 +772,38 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
                   <label htmlFor="edit-department" className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                     Department
                   </label>
-                  <select
+                  <DepartmentSelector
                     id="edit-department"
                     value={editingEmployee.department}
-                    onChange={(e) =>
-                      setEditingEmployee({ ...editingEmployee, department: e.target.value })
+                    departments={departments}
+                    onChange={(dept) =>
+                      setEditingEmployee({ ...editingEmployee, department: dept })
                     }
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 dark:bg-[#0d0f12] dark:border-[#222730] rounded-xl text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-orange-500 transition-colors"
-                  >
-                    {DEPARTMENTS.map((dept) => (
-                      <option key={dept} value={dept}>
-                        {dept}
-                      </option>
-                    ))}
-                  </select>
+                    onAddDepartment={onAddDepartment}
+                    onDeleteDepartment={onDeleteDepartment}
+                  />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="edit-shift" className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Shift Schedule
-                  </label>
-                  <select
-                    id="edit-shift"
-                    value={editingEmployee.shift_schedule}
-                    onChange={(e) =>
-                      setEditingEmployee({ ...editingEmployee, shift_schedule: e.target.value })
-                    }
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 dark:bg-[#0d0f12] dark:border-[#222730] rounded-xl text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-orange-500 transition-colors"
-                  >
-                    {SHIFT_SCHEDULES.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label htmlFor="edit-status" className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Account Status
-                  </label>
-                  <select
-                    id="edit-status"
-                    value={editingEmployee.status}
-                    onChange={(e) =>
-                      setEditingEmployee({
-                        ...editingEmployee,
-                        status: e.target.value as EmployeeStatus,
-                      })
-                    }
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 dark:bg-[#0d0f12] dark:border-[#222730] rounded-xl text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-orange-500 transition-colors"
-                  >
-                    <option value="Active">Active</option>
-                    <option value="On Leave">On Leave</option>
-                    <option value="Inactive">Inactive</option>
-                  </select>
-                </div>
+              <div>
+                <label htmlFor="edit-status" className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Account Status
+                </label>
+                <select
+                  id="edit-status"
+                  value={editingEmployee.status}
+                  onChange={(e) =>
+                    setEditingEmployee({
+                      ...editingEmployee,
+                      status: e.target.value as EmployeeStatus,
+                    })
+                  }
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 dark:bg-[#0d0f12] dark:border-[#222730] rounded-xl text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-orange-500 transition-colors"
+                >
+                  <option value="Active">Active</option>
+                  <option value="On Leave">On Leave</option>
+                  <option value="Inactive">Inactive</option>
+                </select>
               </div>
 
               <div>
@@ -902,13 +890,13 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
         >
           <div
             ref={deleteModalRef}
-            className="bg-white border border-slate-200 dark:bg-[#16191e] dark:border-[#222730] rounded-3xl p-6 max-w-sm w-full shadow-2xl relative transition-colors"
+            className="bg-white border border-slate-200 dark:bg-[#16191e] dark:border-[#222730] rounded-3xl p-5 sm:p-6 max-w-sm w-[95vw] sm:w-full max-h-[92vh] overflow-y-auto shadow-2xl relative transition-colors"
           >
             <h3 id="delete-dialog-title" className="text-sm font-black text-slate-900 dark:text-white mb-2 uppercase tracking-wider">
               Revoke &amp; Delete Credential
             </h3>
             <p id="delete-dialog-desc" className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed mb-5">
-              Are you sure you want to permanently delete <strong className="text-slate-900 dark:text-white font-bold">{confirmDeleteEmployee.full_name}</strong> (<span className="font-mono text-orange-600 dark:text-orange-400 font-bold">{confirmDeleteEmployee.employee_code}</span>)? Their badge will be immediately invalidated and cannot be scanned at gate kiosks.
+              Are you sure you want to permanently delete <strong className="text-slate-900 dark:text-white font-bold">{confirmDeleteEmployee.full_name}</strong> (<span className="font-mono text-orange-600 dark:text-orange-400 font-bold">{confirmDeleteEmployee.employee_code}</span>)? Their badge will be immediately invalidated and cannot be scanned for attendance.
             </p>
             <div className="flex items-center justify-end gap-2.5">
               <button

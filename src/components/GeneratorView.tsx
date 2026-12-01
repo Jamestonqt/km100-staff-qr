@@ -14,9 +14,9 @@ import type {
   Employee,
   EmployeeStatus,
 } from '../types/database';
-import { DEPARTMENTS, SHIFT_SCHEDULES } from '../types/database';
 import { portalService } from '../lib/supabase';
 import { BadgeCard } from './BadgeCard';
+import { DepartmentSelector } from './DepartmentSelector';
 import { createQRPayload, generateQRToken, getNextEmployeeCode } from '../utils/qr';
 import { generateBrandedQrDataUrl } from '../utils/brandedQr';
 import { fileToResizedDataUrl } from '../utils/imageUpload';
@@ -25,6 +25,9 @@ import { downloadPassPng } from '../utils/passCanvas';
 interface GeneratorViewProps {
   onEmployeeCreated: (newEmp: Employee) => void;
   existingEmployees: Employee[];
+  departments: string[];
+  onAddDepartment: (name: string) => Promise<string[]>;
+  onDeleteDepartment: (name: string) => Promise<string[]>;
 }
 
 const SAMPLE_AVATARS = [
@@ -49,6 +52,9 @@ const COMMON_ROLES = [
 export const GeneratorView: React.FC<GeneratorViewProps> = ({
   onEmployeeCreated,
   existingEmployees,
+  departments,
+  onAddDepartment,
+  onDeleteDepartment,
 }) => {
   const defaultNextCode = useMemo(() => {
     const codes = existingEmployees.map((e) => e.employee_code);
@@ -60,8 +66,8 @@ export const GeneratorView: React.FC<GeneratorViewProps> = ({
 
   const [fullName, setFullName] = useState<string>('');
   const [role, setRole] = useState<string>('Technical Vocational Trainer');
-  const [department, setDepartment] = useState<string>('Technical & Vocational Training');
-  const [shiftSchedule, setShiftSchedule] = useState<string>('Day Shift (08:00 - 17:00)');
+  const [customDepartment, setCustomDepartment] = useState<string | null>(null);
+  const department = customDepartment !== null ? customDepartment : (departments[0] || '');
   const [status, setStatus] = useState<EmployeeStatus>('Active');
   const [photoUrl, setPhotoUrl] = useState<string>(SAMPLE_AVATARS[0]);
   const photoFileInputRef = useRef<HTMLInputElement>(null);
@@ -93,13 +99,12 @@ export const GeneratorView: React.FC<GeneratorViewProps> = ({
     full_name: fullName.trim() || 'Staff Name',
     role: role.trim() || 'Role / Position',
     department,
-    shift_schedule: shiftSchedule,
     status,
     photo_url: photoUrl || null,
     qr_token: generateQRToken(employeeCode || 'KM100-XXX'),
     is_on_site: false,
     created_at: '2026-01-01T00:00:00.000Z',
-  }), [employeeCode, fullName, role, department, shiftSchedule, status, photoUrl]);
+  }), [employeeCode, fullName, role, department, status, photoUrl]);
 
   const handlePickRandomAvatar = () => {
     const random = SAMPLE_AVATARS[Math.floor(Math.random() * SAMPLE_AVATARS.length)];
@@ -109,6 +114,10 @@ export const GeneratorView: React.FC<GeneratorViewProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!fullName.trim() || !employeeCode.trim()) return;
+    if (!department.trim()) {
+      setErrorMessage('Please select or add a department.');
+      return;
+    }
 
     setIsSaving(true);
     setErrorMessage(null);
@@ -119,7 +128,6 @@ export const GeneratorView: React.FC<GeneratorViewProps> = ({
         full_name: fullName.trim(),
         role: role.trim(),
         department,
-        shift_schedule: shiftSchedule,
         status,
         photo_url: photoUrl.trim() || null,
         qr_token: qrToken,
@@ -294,44 +302,19 @@ export const GeneratorView: React.FC<GeneratorViewProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* Department */}
-            <div>
-              <label htmlFor="gen-department" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Department
-              </label>
-              <select
-                id="gen-department"
-                value={department}
-                onChange={(e) => setDepartment(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 dark:bg-[#0d0f12] dark:border-[#222730] rounded-xl text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-orange-500 cursor-pointer transition-colors"
-              >
-                {DEPARTMENTS.map((dept) => (
-                  <option key={dept} value={dept}>
-                    {dept}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Shift Schedule */}
-            <div>
-              <label htmlFor="gen-shift" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Shift Schedule
-              </label>
-              <select
-                id="gen-shift"
-                value={shiftSchedule}
-                onChange={(e) => setShiftSchedule(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 dark:bg-[#0d0f12] dark:border-[#222730] rounded-xl text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-orange-500 cursor-pointer transition-colors"
-              >
-                {SHIFT_SCHEDULES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </div>
+          {/* Department */}
+          <div>
+            <label htmlFor="gen-department" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Department
+            </label>
+            <DepartmentSelector
+              id="gen-department"
+              value={department}
+              departments={departments}
+              onChange={setCustomDepartment}
+              onAddDepartment={onAddDepartment}
+              onDeleteDepartment={onDeleteDepartment}
+            />
           </div>
 
           {/* Photo Upload & Presets */}
@@ -440,19 +423,19 @@ export const GeneratorView: React.FC<GeneratorViewProps> = ({
             <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">3.375" x 2.125" CR80</span>
           </div>
 
-          {/* Dedicated printable card wrapper */}
-          <div id="printable-badge-area" className="w-full overflow-x-auto flex justify-center p-3 rounded-2xl bg-white border border-slate-200 dark:bg-[#16191e] dark:border-[#222730] shadow-sm transition-colors">
+          {/* Dedicated printable card wrapper on subtle studio backdrop */}
+          <div id="printable-badge-area" className="w-full overflow-x-auto flex justify-center p-4 rounded-2xl bg-slate-100/80 border border-slate-200/80 dark:bg-[#0d0f12] dark:border-[#222730] shadow-inner transition-colors">
             <BadgeCard employee={previewEmployee} id="cr80-badge-card" />
           </div>
 
           {/* Action Export Buttons */}
-          <div className="mt-4 space-y-2 w-full">
-            <div className="grid grid-cols-2 gap-2">
+          <div className="mt-4 space-y-2.5 w-full">
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={handleDownloadQR}
                 aria-label="Download QR code only as PNG"
-                className="min-h-[42px] flex items-center justify-center space-x-1.5 py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 cursor-pointer"
+                className="min-h-[44px] flex items-center justify-center space-x-1.5 py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 dark:bg-[#16191e] dark:hover:bg-[#222730] dark:border-[#222730] dark:text-slate-200 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5 text-orange-500" />
                 <span>QR Only (PNG)</span>
@@ -463,10 +446,10 @@ export const GeneratorView: React.FC<GeneratorViewProps> = ({
                 onClick={handleDownloadFullBadge}
                 disabled={isDownloading}
                 aria-label="Download full CR80 ID pass card as PNG"
-                className="min-h-[42px] flex items-center justify-center space-x-1.5 py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 cursor-pointer"
+                className="min-h-[44px] flex items-center justify-center space-x-1.5 py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 dark:bg-[#16191e] dark:hover:bg-[#222730] dark:border-[#222730] dark:text-slate-200 text-xs font-semibold transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 cursor-pointer"
               >
                 <ImageIcon className="w-3.5 h-3.5 text-orange-500" />
-                <span>{isDownloading ? 'Rendering...' : 'Full Badge (PNG)'}</span>
+                <span>{isDownloading ? 'Rendering...' : 'Download Pass'}</span>
               </button>
             </div>
 

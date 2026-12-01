@@ -87,7 +87,21 @@ CREATE TABLE IF NOT EXISTS scan_logs (
     verification_status TEXT NOT NULL,
     gate_location TEXT NOT NULL DEFAULT 'Main Gate',
     scanned_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);`;
+);
+
+CREATE TABLE IF NOT EXISTS departments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name TEXT NOT NULL UNIQUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+ALTER TABLE departments ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Authenticated admins full access to departments"
+    ON departments FOR ALL
+    TO authenticated
+    USING (true)
+    WITH CHECK (true);`;
 
   const copyToClipboard = (text: string, type: 'env' | 'sql') => {
     navigator.clipboard.writeText(text);

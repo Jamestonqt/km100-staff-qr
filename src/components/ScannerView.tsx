@@ -579,47 +579,50 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recent
       const { Html5Qrcode, Html5QrcodeSupportedFormats } = await import('html5-qrcode');
       const scanner = new Html5Qrcode('qr-reader-container', {
         // Skip 1D barcode decoding entirely — only QR codes are valid badges.
+        // Use ZXing consistently across desktop webcams and mobile browsers.
         formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
-        useBarCodeDetectorIfSupported: true,
+        experimentalFeatures: {
+          useBarCodeDetectorIfSupported: false,
+        },
         verbose: false,
       });
       scannerInstanceRef.current = scanner;
 
-      // Responsive qrbox: 70% of the smaller viewfinder edge so badges are easy
-      // to align, clamped to a sensible minimum for tiny mobile viewports.
-      const qrboxFunction = (viewfinderWidth: number, viewfinderHeight: number) => {
-        const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
-        const edge = Math.max(Math.floor(minEdge * 0.7), 220);
-        return { width: edge, height: edge };
-      };
-
+      // Full-frame scanning (omit qrbox) so badges anywhere in the camera
+      // feed decode reliably on both desktop webcams and mobile cameras.
       const config: Html5QrcodeCameraScanConfig = {
-        fps: 15,
-        qrbox: qrboxFunction,
+        fps: 20,
+        disableFlip: false,
       };
 
       // Multi-tier camera initialization:
-      // 1. Chosen camera ID or rear camera (facingMode: environment)
+      // 1. Chosen camera ID or rear camera (facingMode: environment) with HD ideal constraints
       // 2. Front camera (facingMode: user)
-      // 3. Fallback to any enumerated video camera
-      //
-      // NOTE: html5-qrcode ignores `cameraIdOrConfig` whenever `videoConstraints`
-      // is set, so the device/facing constraint MUST be merged into the HD
-      // constraints here — otherwise the browser opens its default (front) cam.
-      const tryStart = async (cameraConfig: string | MediaTrackConstraints) => {
+      // 3. Plain fallback without resolution constraints for older/USB cameras
+      const tryStart = async (
+        cameraConfig: string | MediaTrackConstraints,
+        withResolution: boolean = true
+      ) => {
         const deviceConstraint: MediaTrackConstraints =
           typeof cameraConfig === 'string' ? { deviceId: cameraConfig } : cameraConfig;
 
+        const scanConfig: Html5QrcodeCameraScanConfig = withResolution
+          ? {
+              ...config,
+              videoConstraints: {
+                ...deviceConstraint,
+                width: { ideal: 1280 },
+                height: { ideal: 720 },
+              },
+            }
+          : {
+              ...config,
+              videoConstraints: deviceConstraint,
+            };
+
         await scanner.start(
           cameraConfig,
-          {
-            ...config,
-            videoConstraints: {
-              ...deviceConstraint,
-              width: { ideal: 1280 },
-              height: { ideal: 720 },
-            },
-          },
+          scanConfig,
           (decodedText) => {
             handleVerifyPayloadRef.current(decodedText);
           },
@@ -631,34 +634,46 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recent
 
       try {
         if (selectedCameraId) {
-          await tryStart(selectedCameraId);
+          await tryStart(selectedCameraId, true);
         } else {
-          await tryStart({ facingMode: 'environment' });
+          await tryStart({ facingMode: 'environment' }, true);
         }
       } catch (primaryErr) {
         console.warn('Primary camera start failed, attempting user-facing fallback...', primaryErr);
         try {
-          await tryStart({ facingMode: 'user' });
+          await tryStart({ facingMode: 'user' }, true);
         } catch (secondaryErr) {
-          console.warn('Secondary camera start failed, attempting first available device...', secondaryErr);
+          console.warn('User-facing HD fallback failed, attempting unconstrained fallback...', secondaryErr);
           if (cameras.length > 0) {
-            await tryStart(cameras[0].id);
+            await tryStart(cameras[0].id, false);
           } else {
-            throw secondaryErr;
+            await tryStart({ facingMode: 'user' }, false);
           }
         }
       }
 
       setIsScanning(true);
 
-      // Check flashlight/torch capability
+      // Check flashlight/torch & continuous autofocus capabilities (non-blocking)
       try {
-        const track = scanner.getRunningTrackCapabilities();
-        if (track && 'torch' in track) {
+        const trackCapabilities = scanner.getRunningTrackCapabilities() as MediaTrackCapabilities & {
+          focusMode?: string[];
+        };
+        if (trackCapabilities && 'torch' in trackCapabilities) {
           setHasTorch(true);
         }
+        if (
+          trackCapabilities &&
+          Array.isArray(trackCapabilities.focusMode) &&
+          trackCapabilities.focusMode.includes('continuous')
+        ) {
+          const focusConstraints = {
+            advanced: [{ focusMode: 'continuous' }],
+          } as unknown as MediaTrackConstraints;
+          void scanner.applyVideoConstraints(focusConstraints).catch(() => {});
+        }
       } catch {
-        // Torch capability not supported on this browser/camera
+        // Torch / continuous autofocus capability not supported on this browser/camera
       }
 
       // Re-query camera devices now that permissions have been granted
@@ -811,9 +826,9 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recent
           <button
             onClick={() => handleScanTypeChange('CHECK_IN')}
             aria-label="Set scan mode to LOGIN"
-            className={`flex-1 md:flex-initial flex items-center justify-center space-x-2 px-6 py-2.5 rounded-lg text-xs font-black transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 cursor-pointer ${
+            className={`flex-1 md:flex-initial min-h-[44px] flex items-center justify-center space-x-2 px-6 py-2.5 rounded-lg text-xs font-black transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 cursor-pointer ${
               scanType === 'CHECK_IN'
-                ? 'bg-orange-600 text-white shadow-sm'
+                ? 'bg-emerald-600 text-white shadow-sm'
                 : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
@@ -824,9 +839,9 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recent
           <button
             onClick={() => handleScanTypeChange('CHECK_OUT')}
             aria-label="Set scan mode to LOGOUT"
-            className={`flex-1 md:flex-initial flex items-center justify-center space-x-2 px-6 py-2.5 rounded-lg text-xs font-black transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 cursor-pointer ${
+            className={`flex-1 md:flex-initial min-h-[44px] flex items-center justify-center space-x-2 px-6 py-2.5 rounded-lg text-xs font-black transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 cursor-pointer ${
               scanType === 'CHECK_OUT'
-                ? 'bg-indigo-600 text-white shadow-sm'
+                ? 'bg-blue-600 text-white shadow-sm'
                 : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
@@ -882,7 +897,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recent
           <button
             onClick={toggleCamera}
             disabled={isStartingCamera}
-            aria-label={isScanning ? 'Stop optical camera scanner' : 'Start optical camera scanner'}
+            aria-label={isScanning ? 'Stop attendance camera scanner' : 'Start attendance camera scanner'}
             className={`min-h-[44px] flex items-center space-x-2 px-5 py-2.5 rounded-xl text-xs font-black transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 cursor-pointer ${
               isScanning
                 ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-sm'
@@ -922,7 +937,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recent
                   }`}
                 />
                 <h3 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200">
-                  Optical Scanner • Main Entrance
+                  Attendance Scanner • KM100 Staff
                 </h3>
               </div>
 
@@ -942,17 +957,17 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recent
               )}
             </div>
 
-            {/* Video Feed Box with Industrial Reticle */}
-            <div className="relative w-full aspect-square max-h-[380px] bg-slate-950 dark:bg-[#0d0f12] rounded-xl overflow-hidden border border-slate-300 dark:border-[#222730] flex items-center justify-center">
-              {/* html5-qrcode target div - ALWAYS present and sized in DOM */}
+            {/* Video Feed Box with Flexible Responsive Aspect */}
+            <div className="relative w-full aspect-square sm:aspect-4/3 max-w-xl mx-auto max-h-[420px] bg-slate-950 dark:bg-[#0d0f12] rounded-xl overflow-hidden border border-slate-300 dark:border-[#222730] flex items-center justify-center">
+              {/* html5-qrcode target div - ALWAYS present and sized in DOM (un-cropped, un-mirrored) */}
               <div
                 id="qr-reader-container"
-                className="w-full h-full overflow-hidden [&_video]:w-full [&_video]:h-full [&_video]:object-cover"
+                className="w-full h-full overflow-hidden flex items-center justify-center [&_video]:w-full [&_video]:h-full [&_video]:object-contain [&_video]:scale-x-100"
               />
 
-              {/* Industrial Viewfinder Corner Reticle Guides */}
+              {/* Subtle Full-Frame Corner Guides */}
               {isScanning && (
-                <div className="pointer-events-none absolute inset-8 border border-white/20 flex flex-col justify-between z-10">
+                <div className="pointer-events-none absolute inset-4 border border-white/10 rounded-lg flex flex-col justify-between z-10">
                   <div className="flex justify-between">
                     <div className="w-6 h-6 border-t-2 border-l-2 border-orange-500" />
                     <div className="w-6 h-6 border-t-2 border-r-2 border-orange-500" />
@@ -976,12 +991,12 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recent
                       Click "Start Scanner" to open live video, snap a photo, or enter badge code below.
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
                     <button
                       onClick={startScanner}
                       disabled={isStartingCamera}
                       aria-label="Activate camera scanner"
-                      className="px-4 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-500 text-xs font-bold text-white transition-colors cursor-pointer flex items-center space-x-1.5"
+                      className="min-h-[44px] px-4 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-500 text-xs font-bold text-white transition-colors cursor-pointer flex items-center space-x-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
                     >
                       {isStartingCamera ? (
                         <>
@@ -998,7 +1013,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recent
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 dark:bg-[#222730] dark:hover:bg-[#2c3340] dark:text-slate-300 dark:border-[#323946] text-xs font-bold transition-colors cursor-pointer flex items-center space-x-1.5"
+                      className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 dark:bg-[#222730] dark:hover:bg-[#2c3340] dark:text-slate-300 dark:border-[#323946] text-xs font-bold transition-colors cursor-pointer flex items-center space-x-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
                     >
                       <Upload className="w-3.5 h-3.5 text-orange-500" />
                       <span>Snap / Upload Photo</span>
@@ -1195,20 +1210,32 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recent
               {recentLogs.slice(0, 5).map((log) => {
                 const isValid = log.verification_status === 'VALID';
                 const isLogin = log.scan_type === 'CHECK_IN';
+                const isManual = log.gate_location?.toLowerCase().includes('manual');
                 return (
                   <div
                     key={log.id}
-                    className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 hover:bg-slate-100 dark:bg-[#0d0f12] dark:border-[#222730] dark:hover:bg-[#12151b] flex items-center justify-between text-xs transition-colors"
+                    className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 hover:bg-slate-100 dark:bg-[#0d0f12] dark:border-[#222730] dark:hover:bg-[#12151b] flex items-center justify-between gap-2 text-xs transition-colors"
                   >
                     <div className="flex items-center space-x-2.5 min-w-0">
                       <div
-                        className={`w-2 h-2 rounded-full shrink-0 ${
-                          isValid ? 'bg-emerald-500' : 'bg-rose-500'
+                        className={`w-8 h-8 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 border ${
+                          isValid
+                            ? isLogin
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-950/60 dark:border-emerald-700/50 dark:text-emerald-300'
+                              : 'bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-950/60 dark:border-blue-700/50 dark:text-blue-300'
+                            : 'bg-rose-50 border-rose-200 text-rose-700 dark:bg-rose-950/60 dark:border-rose-700/50 dark:text-rose-300'
                         }`}
-                      />
+                      >
+                        {getInitials(log.employee_name)}
+                      </div>
                       <div className="truncate">
-                        <div className="font-bold text-slate-900 dark:text-white truncate">
-                          {log.employee_name}
+                        <div className="font-bold text-slate-900 dark:text-white truncate flex items-center gap-1.5">
+                          <span className="truncate">{log.employee_name}</span>
+                          {isManual && (
+                            <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-700/50 shrink-0">
+                              Manual
+                            </span>
+                          )}
                         </div>
                         <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
                           {log.employee_code}
@@ -1238,7 +1265,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recent
               })}
 
               {recentLogs.length === 0 && (
-                <div className="py-6 text-center text-xs text-slate-500">No gate activity recorded yet.</div>
+                <div className="py-6 text-center text-xs text-slate-500">No attendance activity recorded yet.</div>
               )}
             </div>
           </div>

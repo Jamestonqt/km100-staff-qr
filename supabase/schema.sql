@@ -53,9 +53,20 @@ CREATE INDEX IF NOT EXISTS idx_scan_logs_scanned_at ON scan_logs(scanned_at DESC
 CREATE INDEX IF NOT EXISTS idx_scan_logs_verification ON scan_logs(verification_status);
 CREATE INDEX IF NOT EXISTS idx_scan_logs_type ON scan_logs(scan_type);
 
+CREATE TABLE IF NOT EXISTS departments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name TEXT NOT NULL UNIQUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- -------------------------------------------------------------------------
 -- 2b. REALTIME REPLICATION (live activity feed + on-site KPI)
 -- -------------------------------------------------------------------------
+DO $$
+BEGIN
+    ALTER PUBLICATION supabase_realtime ADD TABLE departments;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
 DO $$
 BEGIN
     ALTER PUBLICATION supabase_realtime ADD TABLE employees;
@@ -71,9 +82,17 @@ END $$;
 -- -------------------------------------------------------------------------
 -- 3. ROW LEVEL SECURITY (RLS)
 -- -------------------------------------------------------------------------
--- Enable RLS on both tables
+-- Enable RLS on all tables
 ALTER TABLE employees ENABLE ROW LEVEL SECURITY;
 ALTER TABLE scan_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE departments ENABLE ROW LEVEL SECURITY;
+
+-- Departments Policies (authenticated Admins only)
+CREATE POLICY "Authenticated admins full access to departments"
+    ON departments FOR ALL
+    TO authenticated
+    USING (true)
+    WITH CHECK (true);
 
 -- Note for production:
 -- The policies below allow public/anon key access for internal kiosk/scanner

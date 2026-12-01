@@ -47,6 +47,8 @@ export const Navbar: React.FC<NavbarProps> = ({
               <img
                 src="/km100-logo.png"
                 alt="KM100 Skills and Training Center Logo"
+                width={48}
+                height={48}
                 className="w-full h-full object-contain rounded-full"
               />
             </div>
@@ -61,24 +63,24 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           {/* Desktop Navigation Tabs */}
-          <nav className="hidden md:flex items-center space-x-1 sm:space-x-1.5 p-1 bg-slate-100 border border-slate-200 dark:bg-[#0d0f12] dark:border-[#222730] rounded-xl transition-colors shrink-0">
+          <nav aria-label="Main navigation" className="hidden lg:flex items-center space-x-1.5 p-1 bg-slate-100 border border-slate-200 dark:bg-[#0d0f12] dark:border-[#222730] rounded-xl transition-colors shrink-0">
             <button
               onClick={() => onTabChange('scanner')}
               aria-label="Open Scanner Tab"
-              className={`flex items-center space-x-2 px-3 sm:px-3.5 py-2 rounded-lg text-xs font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 cursor-pointer whitespace-nowrap ${
+              className={`min-h-[44px] flex items-center space-x-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 cursor-pointer whitespace-nowrap ${
                 activeTab === 'scanner'
                   ? 'bg-orange-600 text-white shadow-md shadow-orange-600/25'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white dark:text-slate-300 dark:hover:text-white dark:hover:bg-[#1a1e26]'
               }`}
             >
               <Shield className="w-4 h-4 shrink-0" />
-              <span className="whitespace-nowrap">Access Scanner</span>
+              <span className="whitespace-nowrap">Attendance Scanner</span>
             </button>
 
             <button
               onClick={() => onTabChange('generator')}
               aria-label="Open Issue Staff Badge Tab"
-              className={`flex items-center space-x-2 px-3 sm:px-3.5 py-2 rounded-lg text-xs font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 cursor-pointer whitespace-nowrap ${
+              className={`min-h-[44px] flex items-center space-x-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 cursor-pointer whitespace-nowrap ${
                 activeTab === 'generator'
                   ? 'bg-orange-600 text-white shadow-md shadow-orange-600/25'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white dark:text-slate-300 dark:hover:text-white dark:hover:bg-[#1a1e26]'
@@ -91,7 +93,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               onClick={() => onTabChange('directory')}
               aria-label="Open Staff Directory Tab"
-              className={`flex items-center space-x-2 px-3 sm:px-3.5 py-2 rounded-lg text-xs font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 cursor-pointer whitespace-nowrap ${
+              className={`min-h-[44px] flex items-center space-x-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 cursor-pointer whitespace-nowrap ${
                 activeTab === 'directory'
                   ? 'bg-orange-600 text-white shadow-md shadow-orange-600/25'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white dark:text-slate-300 dark:hover:text-white dark:hover:bg-[#1a1e26]'
@@ -104,7 +106,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               onClick={() => onTabChange('logs')}
               aria-label="Open Attendance & Scan Logs Tab"
-              className={`flex items-center space-x-2 px-3 sm:px-3.5 py-2 rounded-lg text-xs font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 cursor-pointer whitespace-nowrap ${
+              className={`min-h-[44px] flex items-center space-x-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 cursor-pointer whitespace-nowrap ${
                 activeTab === 'logs'
                   ? 'bg-orange-600 text-white shadow-md shadow-orange-600/25'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white dark:text-slate-300 dark:hover:text-white dark:hover:bg-[#1a1e26]'
@@ -154,8 +156,8 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
         </div>
 
-        {/* Mobile Navigation bar with accessible 44px minimum tap targets */}
-        <div className="flex md:hidden items-center justify-around py-1.5 border-t border-slate-200 dark:border-[#222730] transition-colors">
+        {/* Mobile & Tablet Navigation bar with accessible 44px minimum tap targets */}
+        <nav aria-label="Mobile navigation" className="flex lg:hidden items-center justify-around gap-2 py-1.5 border-t border-slate-200 dark:border-[#222730] transition-colors">
           <button
             onClick={() => onTabChange('scanner')}
             aria-label="Navigate to Access Scanner"
@@ -196,7 +198,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <FileText className="w-4 h-4 mb-0.5" />
             Logs
           </button>
-        </div>
+        </nav>
       </div>
     </header>
   );

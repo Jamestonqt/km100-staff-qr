@@ -59,14 +59,12 @@ export function formatManilaTime(isoString?: string | null): string | null {
 
 /**
  * Get the Monday and Sunday date bounds (YYYY-MM-DD strings) for the week
- * containing the reference date in Asia/Manila (UTC+8).
- * Week starts on Monday 00:00 and ends on Sunday 23:59.
+ * containing the given YYYY-MM-DD date string.
  */
-export function getManilaWeekBounds(referenceDate: Date = new Date()): {
+export function getManilaWeekBoundsForDateStr(dateStr: string): {
   mondayDateStr: string;
   sundayDateStr: string;
 } {
-  const dateStr = getManilaDateString(referenceDate);
   const [year, month, day] = dateStr.split('-').map(Number);
 
   // Represent the Manila calendar day in UTC for day-of-week math
@@ -84,6 +82,18 @@ export function getManilaWeekBounds(referenceDate: Date = new Date()): {
     mondayDateStr: monday.toISOString().slice(0, 10),
     sundayDateStr: sunday.toISOString().slice(0, 10),
   };
+}
+
+/**
+ * Get the Monday and Sunday date bounds (YYYY-MM-DD strings) for the week
+ * containing the reference date in Asia/Manila (UTC+8).
+ * Week starts on Monday 00:00 and ends on Sunday 23:59.
+ */
+export function getManilaWeekBounds(referenceDate: Date = new Date()): {
+  mondayDateStr: string;
+  sundayDateStr: string;
+} {
+  return getManilaWeekBoundsForDateStr(getManilaDateString(referenceDate));
 }
 
 /**
@@ -168,17 +178,24 @@ export function calculateDailySessionsForEmployee(
 }
 
 /**
- * Calculate Today, This Week, and Selected Month work hours for a single employee.
+ * Calculate Today (or Selected Date), Week, and Selected Month work hours for a single employee.
+ * When viewing a past/other month without a specific date selected, Day & Week show "—"
+ * so current month's Today/This Week hours never leak into another month's summary.
  */
 export function calculateEmployeeWorkHours(
   employee: Employee,
   logs: ScanLog[],
   selectedMonth: string, // YYYY-MM
   now: Date = new Date(),
-  cachedOnSiteCodes?: Set<string>
+  cachedOnSiteCodes?: Set<string>,
+  selectedDate?: string // optional YYYY-MM-DD
 ): EmployeeWorkHours {
   const todayStr = getManilaDateString(now);
-  const { mondayDateStr, sundayDateStr } = getManilaWeekBounds(now);
+  const currentMonthStr = todayStr.slice(0, 7);
+  const effectiveMonth = selectedDate ? selectedDate.slice(0, 7) : selectedMonth;
+  const isViewingCurrentMonth = !selectedDate && effectiveMonth === currentMonthStr;
+  const targetDateStr = selectedDate || (isViewingCurrentMonth ? todayStr : null);
+  const weekBounds = targetDateStr ? getManilaWeekBoundsForDateStr(targetDateStr) : null;
 
   // Filter logs for this employee by id or code
   const empCode = employee.employee_code.trim().toUpperCase();
@@ -197,26 +214,26 @@ export function calculateEmployeeWorkHours(
   let hasActiveSessionToday = false;
 
   for (const [dateStr, session] of dailySessions.entries()) {
-    // Today
-    if (dateStr === todayStr) {
+    // Target Day (Today or chosen specific date)
+    if (targetDateStr && dateStr === targetDateStr) {
       todayMinutes += session.minutes;
-      if (session.hasActiveSession) {
+      if (session.hasActiveSession && targetDateStr === todayStr) {
         hasActiveSessionToday = true;
       }
     }
 
-    // This Week (Monday to Sunday)
-    if (dateStr >= mondayDateStr && dateStr <= sundayDateStr) {
+    // Target Week (Monday to Sunday)
+    if (weekBounds && dateStr >= weekBounds.mondayDateStr && dateStr <= weekBounds.sundayDateStr) {
       weekMinutes += session.minutes;
     }
 
     // Selected Month (YYYY-MM)
-    if (dateStr.startsWith(selectedMonth)) {
+    if (dateStr.startsWith(effectiveMonth)) {
       monthMinutes += session.minutes;
     }
   }
 
-  const todaySession = dailySessions.get(todayStr);
+  const targetDaySession = targetDateStr ? dailySessions.get(targetDateStr) : undefined;
 
   // Derive presence directly from live scan records, never from the static DB column
   const onSiteCodes = cachedOnSiteCodes || getOnSiteEmployeeCodes(logs);
@@ -231,13 +248,13 @@ export function calculateEmployeeWorkHours(
     todayMinutes,
     weekMinutes,
     monthMinutes,
-    todayFormatted: formatWorkHours(todayMinutes),
-    weekFormatted: formatWorkHours(weekMinutes),
+    todayFormatted: targetDateStr ? formatWorkHours(todayMinutes) : '—',
+    weekFormatted: weekBounds ? formatWorkHours(weekMinutes) : '—',
     monthFormatted: formatWorkHours(monthMinutes),
     isOnSite,
     hasActiveSessionToday,
-    firstCheckInToday: todaySession?.firstCheckInTime || null,
-    latestScanToday: todaySession?.latestScanTime || null,
+    firstCheckInToday: targetDaySession?.firstCheckInTime || null,
+    latestScanToday: targetDaySession?.latestScanTime || null,
   };
 }
 
@@ -248,12 +265,28 @@ export function calculateAllWorkHours(
   employees: Employee[],
   logs: ScanLog[],
   selectedMonth: string, // YYYY-MM
-  now: Date = new Date()
+  now: Date = new Date(),
+  selectedDate?: string // optional YYYY-MM-DD
 ): EmployeeWorkHours[] {
   const onSiteCodes = getOnSiteEmployeeCodes(logs);
   return employees.map((emp) =>
-    calculateEmployeeWorkHours(emp, logs, selectedMonth, now, onSiteCodes)
+    calculateEmployeeWorkHours(emp, logs, selectedMonth, now, onSiteCodes, selectedDate)
   );
+}
+
+/**
+ * Format a YYYY-MM string as "Month YYYY" (e.g., "November 2026").
+ */
+export function formatMonthYearLabel(ym: string): string {
+  const parts = ym.split('-').map(Number);
+  if (parts.length !== 2 || isNaN(parts[0]) || isNaN(parts[1])) return ym;
+  const [year, month] = parts;
+  const date = new Date(Date.UTC(year, month - 1, 1));
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(date);
 }
 
 /**
