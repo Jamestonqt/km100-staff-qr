@@ -159,7 +159,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
               <div className="mb-5 p-3 rounded-xl bg-orange-50 border border-orange-200 text-orange-900 dark:bg-orange-950/30 dark:border-orange-800/40 dark:text-orange-300 text-xs flex items-start space-x-2.5">
                 <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-orange-600 dark:text-orange-400" />
                 <div className="flex-1 leading-relaxed">
-                  <span className="font-bold">Sandbox Mode:</span> Enter your administrator credentials (e.g., <code className="font-mono font-semibold">admin@km100.edu.ph</code>) to access the portal.
+                  <span className="font-bold">Sandbox Mode:</span> Enter your administrator credentials (e.g., <code className="font-mono font-semibold">admin@gmail.com</code>) to access the portal.
                 </div>
               </div>
             )}
@@ -186,7 +186,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="admin@km100.edu.ph"
+                    placeholder="admin@gmail.com"
                     disabled={isSubmitting}
                     className="w-full pl-10 pr-4 py-2.5 sm:py-3 text-sm bg-slate-50 border border-slate-300 rounded-xl text-slate-900 placeholder-slate-400 dark:bg-[#0d0f12] dark:border-[#222730] dark:text-white dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-all disabled:opacity-50"
                   />
