@@ -13,7 +13,6 @@ import {
   FileSpreadsheet,
   RefreshCw,
   Upload,
-  Clock,
 } from 'lucide-react';
 import type {
   Employee,
@@ -24,8 +23,7 @@ import { portalService } from '../lib/supabase';
 import { BadgeCard } from './BadgeCard';
 import { DepartmentSelector } from './DepartmentSelector';
 import { getInitials } from '../utils/qr';
-import { getOnSiteEmployeeCodes, getManilaDateString } from '../utils/presence';
-import { calculateEmployeeWorkHours } from '../utils/workHours';
+import { getOnSiteEmployeeCodes } from '../utils/presence';
 import { fileToResizedDataUrl } from '../utils/imageUpload';
 import { downloadPassPng } from '../utils/passCanvas';
 
@@ -43,9 +41,9 @@ const BADGE_WIDTH = 340;
 const BADGE_HEIGHT = 530;
 const getBadgeScale = (): number => {
   if (typeof window === 'undefined') return 1;
-  const maxHeight = window.innerHeight * 0.92 - 250;
-  const maxWidth = Math.min(window.innerWidth - 80, 400);
-  return Math.min(1, Math.max(0.45, Math.min(maxHeight / BADGE_HEIGHT, maxWidth / BADGE_WIDTH)));
+  const maxHeight = window.innerHeight * 0.92 - 140;
+  const maxWidth = Math.min(window.innerWidth - 64, 420);
+  return Math.min(1.05, Math.max(0.55, Math.min(maxHeight / BADGE_HEIGHT, maxWidth / BADGE_WIDTH)));
 };
 
 export const DirectoryView: React.FC<DirectoryViewProps> = ({
@@ -89,12 +87,6 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
   const editModalRef = useRef<HTMLDivElement>(null);
   const deleteModalRef = useRef<HTMLDivElement>(null);
   const editPhotoFileInputRef = useRef<HTMLInputElement>(null);
-
-  const currentManilaMonth = useMemo(() => getManilaDateString().slice(0, 7), []);
-  const selectedBadgeEmployeeHours = useMemo(() => {
-    if (!selectedBadgeEmployee) return null;
-    return calculateEmployeeWorkHours(selectedBadgeEmployee, logs, currentManilaMonth);
-  }, [selectedBadgeEmployee, logs, currentManilaMonth]);
 
   const handleEditPhotoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -618,53 +610,9 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
               <X className="w-4 h-4" />
             </button>
 
-            <h3 id="badge-modal-title" className="text-sm font-black text-slate-900 dark:text-white mb-3 uppercase tracking-wider">
+            <h3 id="badge-modal-title" className="text-sm font-black text-slate-900 dark:text-white mb-4 uppercase tracking-wider">
               Official KM100 Personnel Badge
             </h3>
-
-            {/* Work Hours Summary Cards (Top of Modal) */}
-            {selectedBadgeEmployeeHours && (
-              <div className="mb-4 w-full bg-slate-50 border border-slate-200/80 dark:bg-[#12141a] dark:border-[#222730] rounded-2xl p-2.5">
-                <div className="flex items-center justify-between mb-2 px-1">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-orange-500" />
-                    Work Hours Summary
-                  </span>
-                  {selectedBadgeEmployeeHours.hasActiveSessionToday && (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-600/40 px-2 py-0.5 rounded-full">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none" />
-                      Active On-Site
-                    </span>
-                  )}
-                </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  <div className="bg-white border border-slate-200/80 dark:bg-[#181c24] dark:border-[#2a303c] rounded-xl p-2 text-center shadow-xs">
-                    <div className="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                      Today
-                    </div>
-                    <div className="text-xs font-mono font-bold tabular-nums text-slate-900 dark:text-white mt-0.5">
-                      {selectedBadgeEmployeeHours.todayFormatted}
-                    </div>
-                  </div>
-                  <div className="bg-white border border-slate-200/80 dark:bg-[#181c24] dark:border-[#2a303c] rounded-xl p-2 text-center shadow-xs">
-                    <div className="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                      This Week
-                    </div>
-                    <div className="text-xs font-mono font-bold tabular-nums text-slate-900 dark:text-white mt-0.5">
-                      {selectedBadgeEmployeeHours.weekFormatted}
-                    </div>
-                  </div>
-                  <div className="bg-white border border-slate-200/80 dark:bg-[#181c24] dark:border-[#2a303c] rounded-xl p-2 text-center shadow-xs">
-                    <div className="text-[9px] font-bold text-orange-600 dark:text-orange-400 uppercase tracking-wider">
-                      This Month
-                    </div>
-                    <div className="text-xs font-mono font-bold tabular-nums text-orange-600 dark:text-orange-400 mt-0.5">
-                      {selectedBadgeEmployeeHours.monthFormatted}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
 
             {/* Badge Card — auto-scaled to fit fully inside the modal */}
             <div
