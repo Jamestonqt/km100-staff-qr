@@ -360,6 +360,7 @@ const TAB_SESSION_KEY = 'km100_tab_session_active';
           <ScannerView
             onScanRecorded={handleScanRecorded}
             recentLogs={logs}
+            employees={employees}
           />
         )}
 

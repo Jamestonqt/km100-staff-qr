@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import type {
   Html5Qrcode as Html5QrcodeInstance,
   Html5QrcodeCameraScanConfig,
@@ -32,6 +32,7 @@ import { getLatestTodayValidLog } from '../utils/presence';
 interface ScannerViewProps {
   onScanRecorded: (log?: ScanLog) => void;
   recentLogs: ScanLog[];
+  employees?: Employee[];
 }
 
 interface VerificationResult {
@@ -102,7 +103,17 @@ function isMobileDevice(): boolean {
   return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.innerWidth < 768;
 }
 
-export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recentLogs }) => {
+export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recentLogs, employees = [] }) => {
+  // Fast lookup map for employee profile photos in Recent Campus Activity
+  const employeePhotoMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const emp of employees) {
+      if (!emp.photo_url) continue;
+      if (emp.id) map.set(emp.id, emp.photo_url);
+      if (emp.employee_code) map.set(emp.employee_code.trim().toUpperCase(), emp.photo_url);
+    }
+    return map;
+  }, [employees]);
   // Scanner Controls
   const [scanType, setScanType] = useState<ScanType>('CHECK_IN');
 
@@ -1259,23 +1270,42 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onScanRecorded, recent
                 const isValid = log.verification_status === 'VALID';
                 const isLogin = log.scan_type === 'CHECK_IN';
                 const isManual = log.gate_location?.toLowerCase().includes('manual');
+                const photoUrl =
+                  (log.employee_id ? employeePhotoMap.get(log.employee_id) : undefined) ||
+                  employeePhotoMap.get(log.employee_code.trim().toUpperCase());
                 return (
                   <div
                     key={log.id}
                     className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 hover:bg-slate-100 dark:bg-[#0d0f12] dark:border-[#222730] dark:hover:bg-[#12151b] flex items-center justify-between gap-2 text-xs transition-colors"
                   >
                     <div className="flex items-center space-x-2.5 min-w-0">
-                      <div
-                        className={`w-8 h-8 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 border ${
-                          isValid
-                            ? isLogin
-                              ? 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-950/60 dark:border-emerald-700/50 dark:text-emerald-300'
-                              : 'bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-950/60 dark:border-blue-700/50 dark:text-blue-300'
-                            : 'bg-rose-50 border-rose-200 text-rose-700 dark:bg-rose-950/60 dark:border-rose-700/50 dark:text-rose-300'
-                        }`}
-                      >
-                        {getInitials(log.employee_name)}
-                      </div>
+                      {photoUrl ? (
+                        <div className="relative w-8 h-8 rounded-full overflow-hidden shrink-0 border border-slate-300 dark:border-[#323946] bg-slate-200 dark:bg-[#16191e]">
+                          <img
+                            src={photoUrl}
+                            alt={log.employee_name}
+                            width={32}
+                            height={32}
+                            loading="lazy"
+                            className="w-full h-full object-cover"
+                            onError={(e) => {
+                              (e.target as HTMLElement).style.display = 'none';
+                            }}
+                          />
+                        </div>
+                      ) : (
+                        <div
+                          className={`w-8 h-8 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 border ${
+                            isValid
+                              ? isLogin
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-950/60 dark:border-emerald-700/50 dark:text-emerald-300'
+                                : 'bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-950/60 dark:border-blue-700/50 dark:text-blue-300'
+                              : 'bg-rose-50 border-rose-200 text-rose-700 dark:bg-rose-950/60 dark:border-rose-700/50 dark:text-rose-300'
+                          }`}
+                        >
+                          {getInitials(log.employee_name)}
+                        </div>
+                      )}
                       <div className="truncate">
                         <div className="font-bold text-slate-900 dark:text-white truncate flex items-center gap-1.5">
                           <span className="truncate">{log.employee_name}</span>
